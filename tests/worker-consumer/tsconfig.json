@@ -10,5 +10,6 @@
     "skipLibCheck": false,
     "types": ["node"]
   },
-  "files": ["consumer.ts"]
+  // The last two are the examples the package's pages quote, copied beside this file by CI.
+  "files": ["consumer.ts", "custom-loop.ts", "test-loop.ts"]
 }
