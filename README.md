@@ -2,7 +2,7 @@
 
 ai-router's agent half as a server package with no UI: agents and their revisions, runs, conversations, the agent
 loop, workspaces and workers. A host mounts it and hands it models and tools through ports (`server/ports.ts`). The
-plan is in [`PLAN.md`](PLAN.md), the working rules in [`AGENTS.md`](AGENTS.md).
+plan is in [`_agents/plan.md`](_agents/plan.md), the working rules in [`AGENTS.md`](AGENTS.md).
 
 ## Run it on its own
 

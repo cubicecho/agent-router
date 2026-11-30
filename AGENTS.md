@@ -4,7 +4,7 @@ agent-router is ai-router's agent half, taken out as a **server package with no 
 runs, conversations, the agent loop, workspaces and workers. A host app mounts its routes, merges its GraphQL schema
 with the others', applies its migrations, and hands it models and tools through ports.
 
-- **The plan, the decisions and the order of work:** [`PLAN.md`](PLAN.md).
+- **The plan, the decisions and the order of work:** [`_agents/plan.md`](_agents/plan.md).
 - **Where the code comes from:** `../ai-router`. Its `AGENTS.md`, `HOW-IT-WORKS.md` and `.agents/domain-model.md`
   describe the concepts and invariants this package keeps. ai-router stays the whole combination until it depends on
   this package.
