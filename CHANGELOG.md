@@ -1,3 +1,9 @@
+# [0.3.0](https://github.com/cubicecho/agent-router/compare/v0.2.0...v0.3.0) (2026-11-30)
+
+### Features
+
+* **worker:** ship agent docs in the package ([fd5b751](https://github.com/cubicecho/agent-router/commit/fd5b7510fb863e19f37433d0675a9a6f9089330b))
+
 # [0.2.0](https://github.com/cubicecho/agent-router/compare/v0.1.0...v0.2.0) (2026-11-27)
 
 ### Features
