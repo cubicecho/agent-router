@@ -1,0 +1,3 @@
+{
+  "extra": "## Exports\n\n- [`@cubicecho/agent-router-worker`](types/worker/lib.d.ts): the library. The declarations it re-exports from, beside it in `types/`, carry the doc comment of every export.\n- `@cubicecho/agent-router-worker/package.json`: the manifest.\n\n## Elsewhere\n\n- [The router's own pages](https://github.com/cubicecho/agent-router/tree/main/_agents/docs): its `/graphql`, `/v1`, `/mcp` and `/runs`."
+}

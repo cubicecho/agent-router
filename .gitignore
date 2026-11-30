@@ -3,6 +3,9 @@ dist
 # The worker package and its tarball: npm run pack:worker.
 dist-worker/
 *.tgz
+# Generated: npm run llms, and the worker package's build.
+/llms.txt
+/_agents/docs/exports/
 coverage/
 .env
 .env.local

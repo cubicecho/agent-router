@@ -36,6 +36,8 @@ const RUNTIME_SPECIFIER =
   /^\s*(?:import|export)\s+(?!type\s)(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/gm;
 /** An import the bundles leave for Node to resolve, or one bundle's import of a shared chunk. */
 const BUNDLE_IMPORT = /^(?:import|export)\s[^;]*?from\s*"([^"]+)"|^import\s*"([^"]+)"/gm;
+/** An example a page quotes: the file it names, then the fence that repeats it. */
+const QUOTED_EXAMPLE = /<!-- example: (\S+) -->\n```ts\n([\s\S]*?)```/g;
 
 /**
  * Follows the worker's runtime imports from the command's and the library's entry points.
@@ -113,6 +115,36 @@ describe('the worker package', () => {
     expect(declared).toContain('startWorker');
     const types = await readdir(path.join(outDir, WORKER_PACKAGE.types), { recursive: true });
     expect(types.filter((file) => FORBIDDEN.some((folder) => file.startsWith(folder)))).toEqual([]);
+  });
+
+  it('carries its README, licence, agent docs and their index', async () => {
+    const manifest = JSON.parse(await readFile(path.join(outDir, 'package.json'), 'utf8')) as { files: string[] };
+    expect(manifest.files).toEqual(
+      expect.arrayContaining(['README.md', 'LICENSE', WORKER_PACKAGE.llms, WORKER_PACKAGE.docs]),
+    );
+    expect(manifest.files).not.toContain('_agents');
+    const pages = await readdir(path.join(ROOT, 'worker', WORKER_PACKAGE.docs), { recursive: true });
+    expect((await readdir(path.join(outDir, WORKER_PACKAGE.docs), { recursive: true })).sort()).toEqual(pages.sort());
+    const index = await readFile(path.join(outDir, WORKER_PACKAGE.llms), 'utf8');
+    for (const page of pages.filter((name) => name.endsWith('.md'))) {
+      expect(index).toContain(`(${WORKER_PACKAGE.docs}/${page})`);
+    }
+    for (const file of ['README.md', 'LICENSE']) {
+      expect((await readFile(path.join(outDir, file), 'utf8')).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('quotes each example in its pages as the file is', async () => {
+    const docs = path.join(ROOT, 'worker', WORKER_PACKAGE.docs);
+    const pages = (await readdir(docs)).filter((name) => name.endsWith('.md'));
+    const texts = await Promise.all(pages.map((page) => readFile(path.join(docs, page), 'utf8')));
+    const quoted = texts.flatMap((text) => [...text.matchAll(QUOTED_EXAMPLE)]);
+    expect(quoted.map(([, file]) => file).sort()).toEqual(
+      (await readdir(path.join(docs, 'examples'))).map((name) => `examples/${name}`).sort(),
+    );
+    for (const [, file = '', code] of quoted) {
+      expect(code).toBe(await readFile(path.join(docs, file), 'utf8'));
+    }
   });
 
   it("takes each dependency's range from the repo's own, with agent-core as a peer", async () => {
