@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { planLlms, writeLlms } from '@cubicecho/agent-docs';
 import { build } from 'rolldown';
 
 const run = promisify(execFile);
@@ -11,6 +12,10 @@ const run = promisify(execFile);
 const EXECUTABLE_MODE = 0o755;
 /** The repo's root. */
 const ROOT = path.resolve(import.meta.dirname, '..');
+/** The package's own README and agent docs, beside the program. */
+const WORKER_SOURCE = path.join(ROOT, 'worker');
+/** What the pages' index adds to them. The build's own: it doesn't ship. */
+const LLMS_CONFIG = '_agents/llms.json';
 /** The tsconfig that writes the library's declarations. */
 const TYPES_CONFIG = path.join(ROOT, 'tsconfig.worker-types.json');
 /** The line that lets the command run as a `bin`. */
@@ -31,6 +36,10 @@ export const WORKER_PACKAGE = Object.freeze({
   types: 'types',
   /** The declaration the `.` export's `types` names. */
   libraryTypes: 'types/worker/lib.d.ts',
+  /** The pages for agents using the package, from `worker/` at the same path. */
+  docs: '_agents/docs',
+  /** The index of those pages, generated. */
+  llms: 'llms.txt',
   /** agent-core's own floor. */
   node: '22',
   /**
@@ -120,7 +129,7 @@ async function repoRanges(names: readonly string[]): Promise<Record<string, stri
 
 /**
  * Builds the worker package: the command and the library bundled for Node 22, the library's declarations, its
- * manifest, and its README and licence.
+ * manifest, its README and licence, and its agent docs with their index.
  *
  * @param options - Where to write it, and its version.
  * @returns The bundles' paths.
@@ -173,9 +182,13 @@ export async function buildWorkerPackage({ outDir, version }: WorkerPackageOptio
       WORKER_PACKAGE.library,
       WORKER_PACKAGE.chunks,
       WORKER_PACKAGE.types,
+      WORKER_PACKAGE.llms,
+      WORKER_PACKAGE.docs,
       'README.md',
       'LICENSE',
     ],
+    // The index again, so packing this folder never ships one older than its pages.
+    scripts: { prepack: 'agent-docs llms' },
     engines: { node: `>=${WORKER_PACKAGE.node}` },
     repository: { type: 'git', url: 'git+https://github.com/cubicecho/agent-router.git' },
     publishConfig: { access: 'public' },
@@ -184,41 +197,10 @@ export async function buildWorkerPackage({ outDir, version }: WorkerPackageOptio
   };
   await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   await copyFile(path.join(ROOT, 'LICENSE'), path.join(outDir, 'LICENSE'));
-  await writeFile(
-    path.join(outDir, 'README.md'),
-    [
-      `# ${WORKER_PACKAGE.name}`,
-      '',
-      "agent-router's worker program. It dials a router with a worker key and runs the agent loops of the workspaces",
-      'that name it, with its own MCP servers as their tools. See "Tools come from workers" in',
-      "[agent-router's README](https://github.com/cubicecho/agent-router#tools-come-from-workers).",
-      '',
-      '## The command',
-      '',
-      '```bash',
-      `npm install -g ${WORKER_PACKAGE.name}`,
-      `AGENT_ROUTER_URL=http://agent-router.lan:3100 AGENT_ROUTER_WORKER_KEY=aiw_... ${WORKER_PACKAGE.command}`,
-      '```',
-      '',
-      '`WORKER_CONFIG` names a JSON file of its local servers (`{"servers":{"name":{"command":…}}}`), and',
-      '`WORKER_ROOT` the folder its work directories go in.',
-      '',
-      '## The library',
-      '',
-      "A program that runs a worker with its own loop in place of agent-core's:",
-      '',
-      '```ts',
-      `import { readWorkerConfig, startWorker } from '${WORKER_PACKAGE.name}';`,
-      '```',
-      '',
-      '`startWorker` takes the loop each assignment runs on. `executeRun`, `RunAssignment` and `RunPorts` are there',
-      'so such a loop can be tested on a run as the worker hands it one. `@cubicecho/agent-core` is a peer dependency:',
-      "the loop and its types are agent-core's.",
-      '',
-      `Node ${WORKER_PACKAGE.node} or later.`,
-      '',
-    ].join('\n'),
-  );
+  await copyFile(path.join(WORKER_SOURCE, 'README.md'), path.join(outDir, 'README.md'));
+  await cp(path.join(WORKER_SOURCE, WORKER_PACKAGE.docs), path.join(outDir, WORKER_PACKAGE.docs), { recursive: true });
+  await copyFile(path.join(WORKER_SOURCE, LLMS_CONFIG), path.join(outDir, LLMS_CONFIG));
+  writeLlms(outDir, planLlms({ root: outDir }));
   return { bin, library: path.join(outDir, WORKER_PACKAGE.library) };
 }
 

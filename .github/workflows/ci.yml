@@ -22,6 +22,11 @@ jobs:
         run: npx biome ci .
       - name: Typecheck
         run: npm run check:types
+      # llms.txt is generated and not committed. Writing it fails on a bad page, and gives the check its links.
+      - name: Agent docs
+        run: |
+          npx agent-docs llms
+          npx agent-docs check
       - name: Test
         run: npm test
       # drizzle-kit writes nothing when the tables and the migrations agree. It needs no database.
@@ -45,6 +50,15 @@ jobs:
         with: { node-version: 26, cache: npm }
       - run: npm ci
       - run: npm run pack:worker
+      # On the build's output, since the package's manifest is generated there.
+      - name: The package's agent docs
+        run: npm run docs:check:worker
+      - name: The tarball carries its agent docs
+        run: |
+          tar -tzf cubicecho-agent-router-worker-*.tgz > packed.txt
+          for file in llms.txt README.md LICENSE _agents/docs/01-install.md _agents/docs/common-mistakes.md; do
+            grep -qxF "package/$file" packed.txt || { echo "::error::$file is not in the tarball"; exit 1; }
+          done
       - name: Note the TypeScript this repo checks with
         run: echo "TYPESCRIPT=$(node -p "require('./package.json').devDependencies.typescript")" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7
@@ -64,7 +78,7 @@ jobs:
         run: |
           CONSUMER="$RUNNER_TEMP/consumer"
           mkdir -p "$CONSUMER"
-          cp tests/worker-consumer/* "$CONSUMER"/
+          cp tests/worker-consumer/* worker/_agents/docs/examples/* "$CONSUMER"/
           cp cubicecho-agent-router-worker-*.tgz "$CONSUMER"/
           cd "$CONSUMER"
           npm init -y > /dev/null
@@ -72,6 +86,7 @@ jobs:
           npm install --no-audit --no-fund ./cubicecho-agent-router-worker-*.tgz "typescript@$TYPESCRIPT" @types/node@22
           npx tsc -p tsconfig.json
           node consumer.ts
+          node test-loop.ts
       - uses: actions/upload-artifact@v4
         with:
           name: agent-router-worker

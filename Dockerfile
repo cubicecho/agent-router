@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# The worker package (`npm run build:worker`): one bundled file and its manifest. Built on the build machine's own
-# platform, since the bundle is the same JavaScript on every one.
+# The worker package (`npm run build:worker`): its bundles, declarations, docs and manifest. Built on the build
+# machine's own platform, since the bundles are the same JavaScript on every one.
 FROM --platform=$BUILDPLATFORM node:26-slim AS worker-package
 WORKDIR /app
 COPY package.json package-lock.json ./

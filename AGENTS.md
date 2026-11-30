@@ -4,12 +4,23 @@ agent-router is ai-router's agent half, taken out as a **server package with no 
 runs, conversations, the agent loop, workspaces and workers. A host app mounts its routes, merges its GraphQL schema
 with the others', applies its migrations, and hands it models and tools through ports.
 
-- **The plan, the decisions and the order of work:** [`PLAN.md`](PLAN.md).
-- **Where the code comes from:** `../ai-router`. Its `AGENTS.md`, `HOW-IT-WORKS.md` and `.agents/domain-model.md`
-  describe the concepts and invariants this package keeps. ai-router stays the whole combination until it depends on
-  this package.
-- **How a cubicecho backend is built:** the `cubicecho_backend`, `cubicecho_typescript` and `coding-standards`
-  skills. Load them before writing code.
+## Commands
+
+```bash
+npm start            # the standalone host: DATABASE_URL, AGENT_ROUTER_PROVIDERS, SECURE_LOCAL_NET (_agents/docs/01-install.md)
+npm run dev          # the same, restarting on a change
+npm run db:up        # a dev Postgres on 127.0.0.1:5441
+npm run check        # codegen, biome (which writes its fixes), tsc, then the docs checks
+npm test             # vitest, on PGlite with the real migrations and the test host (tests/fake-host.ts)
+npm run db:generate  # the next migration after a table change; commit it
+npm run worker       # the worker program, from this checkout
+npm run pack:worker  # the worker package's tarball, built in dist-worker/
+npm run llms         # llms.txt from _agents/docs/; gitignored
+npm run docs:check   # the root's pages, links and README
+npm run docs:check:worker  # the same for the built worker package; run pack:worker first
+```
+
+Node 26, TypeScript source run as it is, ESM. The worker package is the only thing built, and runs on Node 22.
 
 ## Layout
 
@@ -30,9 +41,20 @@ The same folders as ai-router's `server/`, so the host can switch to this packag
 | `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
 | `server/standalone/` | the MVP's minimal host: env config, providers as the models port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
 | `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
-| `worker/` | the worker program, its local servers and the `workdir` server | `server/core`, `server/runner`, `server/tools` |
+| `worker/` | the worker program, its local servers and the `workdir` server; its package's `README.md` and `_agents/docs/` | `server/core`, `server/runner`, `server/tools` |
 | `scripts/` | building the worker package | |
+| `tests/` | Vitest, and `worker-consumer/`, which CI runs against the packed worker | |
+| `_agents/` | the plan; `_agents/docs/` is the standalone host's pages | |
 | `drizzle/` | this package's migrations, committed | |
+
+## Two sets of docs
+
+- **The service:** the root's `README.md` and `_agents/docs/`, for people and agents using the standalone host. The
+  root is private and nothing packs it.
+- **The worker package:** `worker/README.md` and `worker/_agents/docs/`. `scripts/worker-package.ts` copies them into
+  `dist-worker/`, with the licence, and writes `llms.txt` there; `npm pack` writes it again. An example under
+  `worker/_agents/docs/examples/` is quoted in a page (`tests/worker/package.test.ts` compares the two), and CI
+  type-checks it against the packed package.
 
 ## Rules that are easy to get wrong
 
@@ -55,21 +77,32 @@ ai-router's `AGENTS.md` holds the invariants this code keeps. These are the ones
 - **Admin roles are this package's own** (`server/core/admin-roles.ts`). A run's caller carries every package's roles,
   and code here checks only its own.
 
-## Commands
+## Always
 
-```bash
-npm start            # the standalone host: DATABASE_URL, AGENT_ROUTER_PROVIDERS, SECURE_LOCAL_NET (README)
-npm run dev          # the same, restarting on a change
-npm run db:up        # a dev Postgres on 127.0.0.1:5441
-npm run check        # biome, tsc
-npm test             # vitest, on PGlite with the real migrations and the test host (tests/fake-host.ts)
-npm run db:generate  # the next migration after a table change; commit it
-npm run worker       # the worker program, from this checkout
-npm run pack:worker  # the worker package's tarball
-```
+- Run `npm run check && npm test` before every commit.
+- Update `_agents/docs/` with a change to the HTTP surface or its environment, and `worker/_agents/docs/` with a change
+  to the worker's command, its config or its exports. A README keeps the pitch, the install and one quick start, with
+  absolute links.
+- Use Conventional Commits.
 
-## Git
+## Ask first
 
-- Conventional Commits.
-- No `Co-Authored-By` trailers or other AI attribution.
-- `npm run check && npm test` before every commit.
+- A new dependency.
+- A change to what `@cubicecho/agent-router-worker` exports, or to the HTTP surface.
+- A change to `.releaserc.json` or `release.yml`: npm trusts the publish by that file's name.
+
+## Never
+
+- Add `Co-Authored-By` trailers or other AI attribution.
+- Write the version or a list of exports in prose, or edit the version or `CHANGELOG.md`: releases write those.
+- Commit or hand-edit what is generated: `llms.txt`, `dist-worker/`.
+- Edit a migration that has shipped.
+
+## Pointers
+
+- **The plan, the decisions and the order of work:** [`_agents/plan.md`](_agents/plan.md).
+- **Where the code comes from:** `../ai-router`. Its `AGENTS.md`, `HOW-IT-WORKS.md` and `.agents/domain-model.md`
+  describe the concepts and invariants this package keeps. ai-router stays the whole combination until it depends on
+  this package.
+- **How a cubicecho backend is built:** the `cubicecho_backend`, `cubicecho_typescript` and `coding-standards`
+  skills. Load them before writing code.

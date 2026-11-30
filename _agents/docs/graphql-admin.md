@@ -1,0 +1,88 @@
+# Administer agents, workspaces and keys with GraphQL
+
+`/graphql` is the admin's API: agents and their revisions, workspaces, which agents each may run, their keys, workers and runs. This page covers signing in, setting an agent up for an app, changing it, the limits on an operation, and the errors.
+
+## Sign in
+
+Send `Authorization: Bearer <AGENT_ROUTER_ADMIN_TOKEN>`. With `SECURE_LOCAL_NET=1`, send no credential at all. Workspace keys and worker keys can't use it.
+
+```bash
+gql() {
+  curl -s localhost:3100/graphql -H 'content-type: application/json' \
+    -H "authorization: Bearer $AGENT_ROUTER_ADMIN_TOKEN" -d "$1"; echo
+}
+```
+
+Outside production, GraphiQL is at `/graphql` in a browser and introspection is on, which is the reference for every field and filter.
+
+## Set an agent up for an app
+
+An app needs an agent, a workspace, the agent granted to the workspace, and a key.
+
+```bash
+gql '{"query":"mutation ($d: JSON!) { createAgent(document: $d) { id liveRevision { warnings } } }",
+      "variables":{"d":{"spec":"cubicecho.agent/2","id":"helper","name":"Helper",
+        "model":{"model":"ollama/qwen3:8b"},
+        "prompt":[{"role":"system","name":"identity","content":"You are brief and helpful."}]}}}'
+
+gql '{"query":"mutation { createWorkspace(values: { slug: \"my-app\", name: \"My app\" }) { id } }"}'
+
+gql '{"query":"mutation ($v: CreateWorkspaceAgentInput!) { createWorkspaceAgent(values: $v) { id } }",
+      "variables":{"v":{"workspaceId":"<workspace id>","agentId":"<agent id>"}}}'
+
+gql '{"query":"mutation ($w: UUID!) { createWorkspaceKey(workspaceId: $w, name: \"my-app\") { secret } }",
+      "variables":{"w":"<workspace id>"}}'
+```
+
+The key's `secret` is in that answer and nowhere else. `expiresInDays` gives it an end. A new key works, and a revoked one (`revokeWorkspaceKey(id)`) is refused, from the next request.
+
+## The agent document
+
+A document is agent-core's `cubicecho.agent/2` format. Its `id` is the agent's name here, which apps send as `model`. It can't change, and follows the name rule: lowercase letters, digits, `.`, `-` and `_`.
+
+`checkAgent` checks a document without saving it. Errors stop a save. Warnings don't: a model no provider serves saves, and its runs fail.
+
+```bash
+gql '{"query":"query ($d: JSON!) { checkAgent(document: $d) { errors warnings } }",
+      "variables":{"d":{"spec":"cubicecho.agent/2","id":"helper","name":"Helper",
+        "model":{"model":"ollama/qwen3:8b"},
+        "prompt":[{"role":"system","name":"identity","content":"You are brief."}]}}}'
+```
+
+- `tools.servers` in a document is ignored.
+- An `endpoint.baseUrl` in a document makes the agent call that address directly, with no key.
+- `model.lockedFields` names request fields an app may not set.
+
+## Change an agent
+
+`saveAgent(id, document, message)` saves a revision, and it goes live at once. `promoteRevision(id)` makes any revision live, which is how to roll back. A run keeps the revision it started with.
+
+```bash
+gql '{"query":"{ agent(where: { name: { eq: \"helper\" } }) { id liveRevision { id number } revisions { id number message } } }"}'
+gql '{"query":"mutation { promoteRevision(id: \"<revision id>\") { liveRevision { number } } }"}'
+```
+
+## Other writes
+
+Use the singular mutations: `updateWorkspace`, `deleteWorkspace`, `deleteAgent` and `deleteWorkspaceAgent`, each with a `where`. The generated plural and `Many` forms, such as `deleteAgents`, are in the schema and answer `FORBIDDEN`. `copyWorkspace` copies a workspace's agents and worker, and never its keys.
+
+```bash
+gql '{"query":"mutation { updateWorkspace(set: { name: \"My new app\" }, where: { slug: { eq: \"my-app\" } }) { id name } }"}'
+```
+
+## Read runs
+
+```bash
+gql '{"query":"{ runs(limit: 5, orderBy: { startedAt: { direction: desc, priority: 1 } }) { id agentName status error } }"}'
+gql '{"query":"mutation { cancelRun(id: \"<run id>\", reason: \"not needed\") { status } }"}'
+```
+
+`runSessions` groups runs by the session their app named. The subscription `runEvents(runId, afterSeq)` follows one run over server-sent events (`accept: text/event-stream`), ending with its `done` event.
+
+## Limits
+
+An operation nests at most 10 levels, uses at most 30 aliases and costs at most 50,000. Over one of those it answers 400 `QUERY_TOO_COMPLEX`. A body is at most 1 MB. A list returns 50 rows unless `limit` asks for more, up to 500; a larger `limit` is refused.
+
+## Errors
+
+Branch on `errors[].extensions.code`: `UNAUTHENTICATED` (no admin), `FORBIDDEN` (a key, or a write that is closed), `BAD_USER_INPUT`, `NOT_FOUND` and `CONFLICT`. A refused document carries every problem in `extensions.errors`.
