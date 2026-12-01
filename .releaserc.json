@@ -5,7 +5,7 @@
       "@semantic-release/commit-analyzer",
       {
         "preset": "angular",
-        "releaseRules": [{ "breaking": true, "release": "minor" }],
+        "releaseRules": "./release-rules.cjs",
         "parserOpts": {
           "headerPattern": "^(\\w*)(?:\\((.*)\\))?!?: (.*)$",
           "breakingHeaderPattern": "^(\\w*)(?:\\((.*)\\))?!: (.*)$"
