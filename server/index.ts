@@ -23,7 +23,22 @@ try {
   process.exit(1);
 }
 
-const database = openStandaloneDatabase(config.databaseUrl);
+/**
+ * Stops the process when the database lock is lost.
+ *
+ * @param error - What happened to the lock.
+ * @returns Never.
+ *
+ * @remarks
+ * A clean stop would go on writing while another agent-router may claim the database. Exiting non-zero lets a container
+ * restart and take the lock again, and that boot marks the runs this cuts off as failed.
+ */
+function exitOnLockLost(error: Error): never {
+  console.error(`[db] ${error.message}`);
+  process.exit(1);
+}
+
+const database = openStandaloneDatabase(config.databaseUrl, exitOnLockLost);
 console.log(`[db] ${database.location}`);
 try {
   await database.waitUntilUp();

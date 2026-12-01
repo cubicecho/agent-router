@@ -140,3 +140,5 @@ hand-written fields, and its casl permissions. A host merges the finished schema
 runs it: it mounts the package and supplies its own ports. What it leaves out is ai-router's: accounts and roles,
 pools, balancing, usage, prices, provider health, router MCP servers, installs, secrets, the admin server, the UI and
 rate limiting. Its advisory lock is `agent-router`, not ai-router's, so the two never share a database by accident.
+It holds that lock on a connection of its own, and exits when the connection drops: going on without the lock would let a
+second host claim the database.

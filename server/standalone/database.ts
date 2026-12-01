@@ -6,11 +6,12 @@ import pg from 'pg';
 import { errorMessage } from '../core/errors.ts';
 import { AGENT_ROUTER_MIGRATIONS, type DB } from '../db/client.ts';
 import { relations } from '../db/relations.ts';
+import { holdPostgresLock, type ReleaseLock } from './lock.ts';
 
 // The standalone host's Postgres: opened, waited for, claimed and migrated at boot, closed at shutdown.
 
-/** What `pg_try_advisory_lock` is asked for: one lock per database, the same in every standalone agent-router. */
-const ADVISORY_LOCK_NAME = 'agent-router';
+/** How long the lock's connection may sit idle before TCP keepalive probes it. */
+const LOCK_KEEP_ALIVE_DELAY_MS = 10_000;
 
 /** How boot waits for a Postgres that is still starting. */
 const WAIT: Readonly<{ timeoutMs: number; firstDelayMs: number; maxDelayMs: number; backoff: number }> = Object.freeze({
@@ -41,7 +42,7 @@ export interface StandaloneDatabase {
   claim: () => Promise<void>;
   /** Applies agent-router's migrations. */
   migrate: () => Promise<void>;
-  /** Releases the claim and closes the pool. */
+  /** Closes the pool and releases the claim. */
   close: () => Promise<void>;
 }
 
@@ -65,14 +66,20 @@ function errorCode(error: unknown): string | undefined {
  * Opens the standalone host's Postgres. Nothing connects until the first query.
  *
  * @param connectionString - A postgres:// URL.
+ * @param onLockLost - Called once if the claim's connection drops: from then on another agent-router may claim it.
  * @returns The database, not yet claimed or migrated.
  */
-export function openStandaloneDatabase(connectionString: string): StandaloneDatabase {
+export function openStandaloneDatabase(
+  connectionString: string,
+  onLockLost: (error: Error) => void,
+): StandaloneDatabase {
   const pool = new pg.Pool({ connectionString });
+  // The pool has already let go of a connection that drops while idle, and opens another for the next query.
+  pool.on('error', (error) => console.warn(`[db] an idle connection dropped: ${errorMessage(error)}`));
   const client = drizzle({ client: pool, relations });
   const db: DB = client;
   const url = new URL(connectionString);
-  let lockHolder: pg.PoolClient | null = null;
+  let unlock: ReleaseLock | null = null;
   return {
     db,
     location: `postgres ${url.hostname}${url.pathname}`,
@@ -96,39 +103,20 @@ export function openStandaloneDatabase(connectionString: string): StandaloneData
       }
     },
     claim: async () => {
-      const connection = await pool.connect();
-      try {
-        const result = await connection.query<{ locked: boolean }>(
-          'select pg_try_advisory_lock(hashtext($1)) as locked',
-          [ADVISORY_LOCK_NAME],
-        );
-        if (result.rows[0]?.locked !== true) {
-          throw new Error(
-            'Another agent-router is already using this database. Two on one database would route from different snapshots, so this one is stopping.',
-          );
-        }
-      } catch (error) {
-        connection.release();
-        throw error;
-      }
-      lockHolder = connection;
+      const session = new pg.Client({
+        connectionString,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: LOCK_KEEP_ALIVE_DELAY_MS,
+      });
+      unlock = await holdPostgresLock(session, onLockLost);
     },
     migrate: async () => {
       await migrate(client, AGENT_ROUTER_MIGRATIONS);
     },
     close: async () => {
-      const holder = lockHolder;
-      lockHolder = null;
-      if (holder !== null) {
-        try {
-          await holder.query('select pg_advisory_unlock(hashtext($1))', [ADVISORY_LOCK_NAME]);
-        } catch (error) {
-          // Closing the connection drops the lock anyway.
-          console.warn(`[db] could not release the advisory lock: ${errorMessage(error)}`);
-        }
-        holder.release();
-      }
+      // The pool first, so the last write is in before another agent-router may claim the database.
       await pool.end();
+      await unlock?.();
     },
   };
 }

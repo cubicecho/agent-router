@@ -28,6 +28,8 @@ npm start
 
 At boot it waits up to 30 seconds for Postgres, takes an advisory lock, applies its migrations, upgrades stored agents, and marks the runs a stopped router left going as failed. It is ready once `GET /healthz` answers 200.
 
+It holds the lock on a connection of its own for as long as it runs. When that connection drops, as in a Postgres restart, the lock is gone and another agent-router could claim the database, so the host logs `[db] The database lock was lost` and exits with code 1. Run it under something that restarts it, as `docker-compose.yml` does with `restart: unless-stopped`: starting again takes the lock again, and marks the runs that were cut off as failed. Losing any other connection doesn't stop it: only what was running on that connection fails, and the next query opens another.
+
 ## Environment
 
 An empty variable counts as unset.
