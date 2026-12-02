@@ -51,6 +51,7 @@ export async function createStandaloneApp({ db, config, upstream, log }: Standal
     router,
     people: ports.people,
     providers,
+    models,
     secureLocalNet: config.secureLocalNet,
     isProduction: config.isProduction,
   });

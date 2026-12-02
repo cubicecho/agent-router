@@ -3,6 +3,7 @@ import { extendSchema, type GraphQLSchema, parse } from 'graphql';
 import { requireUser } from '../auth/caller.ts';
 import type { AgentContext } from '../core/context.ts';
 import { objectType } from '../graphql/object-type.ts';
+import type { StandaloneModels } from './models.ts';
 import { type ProviderStore, providerInput } from './providers.ts';
 import type { StandaloneProviderRow } from './tables.ts';
 
@@ -20,6 +21,18 @@ const PROVIDERS_SDL = parse(`
     apiKeySet: Boolean!
     createdAt: DateTime!
     updatedAt: DateTime!
+    "The models it lists at its /models, read at most once a minute. None when it can't be reached."
+    models: [ProviderModel!]!
+  }
+
+  "One model a provider lists."
+  type ProviderModel {
+    "Its id at the provider."
+    id: String!
+    "As an agent's document names it: <provider>/<id>."
+    ref: String!
+    "Its context window, when the provider states one."
+    contextLength: Int
   }
 
   extend type Query {
@@ -43,12 +56,26 @@ const PROVIDERS_SDL = parse(`
  *
  * @param schema - agent-router's schema, permissions applied.
  * @param store - The stored providers.
+ * @param models - The models area, which lists each provider's models.
  * @returns The schema the standalone host serves.
  */
-export function withProviderFields(schema: GraphQLSchema, store: ProviderStore): GraphQLSchema {
+export function withProviderFields(
+  schema: GraphQLSchema,
+  store: ProviderStore,
+  models: Pick<StandaloneModels, 'modelsOf'>,
+): GraphQLSchema {
   const extended = extendSchema(schema, PROVIDERS_SDL);
   const queries = objectType(extended, 'Query').getFields();
   const mutations = objectType(extended, 'Mutation').getFields();
+  const providerFields = objectType(extended, 'Provider').getFields();
+
+  // Reached only through `providers`, which checks the caller.
+  providerFields.models.resolve = async (parent: StandaloneProviderRow) =>
+    (await models.modelsOf(parent.name)).map(({ id, contextLength }) => ({
+      id,
+      ref: `${parent.name}/${id}`,
+      contextLength,
+    }));
 
   queries.providers.resolve = (
     _parent: unknown,

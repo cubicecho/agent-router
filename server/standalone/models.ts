@@ -17,7 +17,7 @@ const FORWARDED_HEADERS = ['content-type', 'accept'];
 const CONTEXT_LENGTH_FIELDS = ['context_length', 'context_window', 'max_model_len', 'max_context_length'];
 
 /** One model as a provider lists it. */
-interface ListedModel {
+export interface ListedModel {
   id: string;
   contextLength: number | null;
 }
@@ -29,6 +29,8 @@ export interface StandaloneModels {
   providers: () => ReadonlyMap<string, HostProvider>;
   /** Puts these providers in force, in place of the ones before: each snapshot rebuild calls it with what is stored. */
   load: (providers: readonly ProviderConfig[]) => void;
+  /** A provider's models, as it lists them, kept for a minute. None for a provider not in force, or one that can't be read. */
+  modelsOf: (providerName: string) => Promise<ListedModel[]>;
 }
 
 /**
@@ -199,6 +201,10 @@ export function createStandaloneModels(
       byName = new Map(next.map((provider) => [provider.name, provider] as const));
       // A changed base URL or key lists different models.
       listings.clear();
+    },
+    modelsOf: async (providerName) => {
+      const provider = byName.get(providerName);
+      return provider === undefined ? [] : listingOf(provider);
     },
     port: {
       fetchFor: () => answer,
