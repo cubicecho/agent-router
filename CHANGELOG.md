@@ -1,3 +1,9 @@
+# [0.7.0](https://github.com/cubicecho/agent-router/compare/v0.6.0...v0.7.0) (2026-12-02)
+
+### Features
+
+* list each provider's models on /graphql ([6992b73](https://github.com/cubicecho/agent-router/commit/6992b73d80325fe50ed309ef9b50b85d3d64275a))
+
 # [0.6.0](https://github.com/cubicecho/agent-router/compare/v0.5.0...v0.6.0) (2026-12-02)
 
 ### Features
