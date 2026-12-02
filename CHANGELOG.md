@@ -1,3 +1,15 @@
+# [0.6.0](https://github.com/cubicecho/agent-router/compare/v0.5.0...v0.6.0) (2026-12-02)
+
+### Features
+
+* allow introspection in production with SECURE_LOCAL_NET on ([4762fb7](https://github.com/cubicecho/agent-router/commit/4762fb7e614087d7f2fe0a2e58c154ce3b6a180b))
+* set the standalone host's providers on /graphql ([2b8e2bd](https://github.com/cubicecho/agent-router/commit/2b8e2bd03e91bed73e84783f214d721c1e2e1ffe))
+
+### BREAKING CHANGES
+
+* AGENT_ROUTER_PROVIDERS is gone. Add each provider with setProvider on /graphql, and set
+  AGENT_ROUTER_SECRET_KEY to store a provider's key.
+
 # [0.5.0](https://github.com/cubicecho/agent-router/compare/v0.4.1...v0.5.0) (2026-12-02)
 
 ### Features
