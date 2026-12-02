@@ -118,7 +118,8 @@ hand-written fields, and its casl permissions. A host merges the finished schema
    `workspaces/`, the write guards and hooks, casl permissions, and the deletes and the copy that call `lifecycle`. A
    small host in the tests stitches it with a stand-in. **Done.**
 4b. The MVP: a standalone host in this package, so it runs on its own. Its ports are as small as they can be: models
-   are providers from `AGENT_ROUTER_PROVIDERS` (no pools, usage or health); there are no router MCP servers, so tools
+   are providers the admin sets on `/graphql`, kept in the host's own table with their keys encrypted (no pools, usage
+   or health); there are no router MCP servers, so tools
    come only from workers' local servers; people are one admin, on `SECURE_LOCAL_NET` or `AGENT_ROUTER_ADMIN_TOKEN`;
    lifecycle calls are logged no-ops. An HTTP test (`tests/standalone/`) runs an agent on `/v1`, streamed and not, and
    on a remote worker calling a tool on its own server. **Done.**

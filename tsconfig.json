@@ -3,7 +3,7 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["server", "worker", "scripts", "drizzle.config.ts"],
+  "include": ["server", "worker", "scripts", "drizzle.config.ts", "drizzle.standalone.config.ts"],
   // Programs that use the published worker package, checked against it in CI, not against these sources.
   "exclude": ["worker/_agents"]
 }

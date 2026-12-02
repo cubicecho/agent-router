@@ -13,8 +13,10 @@ import { type AgentContext, CALLER_USER, type Caller } from '../core/context.ts'
 import type { DB } from '../db/client.ts';
 import type { PeoplePort } from '../ports.ts';
 import { STANDALONE_ADMIN } from './ports.ts';
+import { withProviderFields } from './provider-fields.ts';
+import type { ProviderStore } from './providers.ts';
 
-// /graphql for the standalone host: agent-router's schema as it is, behind the bounds a host puts on any operation,
+// /graphql for the standalone host: agent-router's schema with the host's providers beside it, behind the bounds a host puts on any operation,
 // since the schema answers whatever shape it is asked for.
 
 /** Where this host's bounds differ from the kit's: a run's record nests deeper, and costs more, than its defaults allow. */
@@ -36,6 +38,8 @@ export interface GraphQLHandlerDeps {
   db: DB;
   router: AgentRouter;
   people: PeoplePort;
+  /** The host's providers, served beside agent-router's fields. */
+  providers: ProviderStore;
   /** A request that presents no credential is the admin. */
   secureLocalNet: boolean;
   isProduction: boolean;
@@ -62,12 +66,13 @@ export function createStandaloneGraphQL({
   db,
   router,
   people,
+  providers,
   secureLocalNet,
   isProduction,
   now = () => new Date(),
 }: GraphQLHandlerDeps) {
   return createYoga<Record<string, unknown>, AgentContext>({
-    schema: router.schema,
+    schema: withProviderFields(router.schema, providers),
     graphqlEndpoint: '/graphql',
     graphiql: isProduction === false,
     logging: graphqlLogger,

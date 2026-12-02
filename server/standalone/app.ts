@@ -10,14 +10,16 @@ import type { StandaloneConfig } from './config.ts';
 import { createStandaloneGraphQL } from './graphql.ts';
 import { createStandaloneModels } from './models.ts';
 import { createStandalonePorts } from './ports.ts';
+import { createProviderStore, type ProviderStore } from './providers.ts';
+import { createSecretBox } from './secret-box.ts';
 
 // agent-router on its own: its routes and schema mounted on one Express app, over the standalone host's ports.
 
 /** What the standalone app is built from. Tests pass PGlite and their own provider `fetch`. */
 export interface StandaloneAppDeps {
-  /** The database, claimed and migrated, with stored agents upgraded. */
+  /** The database, claimed, with agent-router's and the standalone host's migrations applied, and agents upgraded. */
   db: DB;
-  config: Pick<StandaloneConfig, 'providers' | 'secureLocalNet' | 'adminToken' | 'isProduction'>;
+  config: Pick<StandaloneConfig, 'secretKey' | 'secureLocalNet' | 'adminToken' | 'isProduction'>;
   /** How providers are reached. */
   upstream?: typeof globalThis.fetch;
   /** Where the lifecycle port's notes go. */
@@ -29,6 +31,8 @@ export interface StandaloneApp {
   app: Express;
   router: AgentRouter;
   ports: AgentRouterPorts;
+  /** The stored providers. */
+  providers: ProviderStore;
 }
 
 /**
@@ -38,13 +42,15 @@ export interface StandaloneApp {
  * @returns The app. It does not listen, and starts no run timers: the boot does both.
  */
 export async function createStandaloneApp({ db, config, upstream, log }: StandaloneAppDeps): Promise<StandaloneApp> {
-  const models = createStandaloneModels(config.providers, upstream);
-  const ports = createStandalonePorts(models, config.adminToken, log);
+  const providers = createProviderStore(db, config.secretKey === null ? null : createSecretBox(config.secretKey));
+  const models = createStandaloneModels([], upstream);
+  const ports = createStandalonePorts(models, providers, config.adminToken, log);
   const router = await createAgentRouter({ db, ports });
   const graphql = createStandaloneGraphQL({
     db,
     router,
     people: ports.people,
+    providers,
     secureLocalNet: config.secureLocalNet,
     isProduction: config.isProduction,
   });
@@ -63,5 +69,5 @@ export async function createStandaloneApp({ db, config, upstream, log }: Standal
     const health = await checkHealth(db, version());
     response.status(health.ok ? HttpStatus.Ok : HttpStatus.ServiceUnavailable).json(health);
   });
-  return { app, router, ports };
+  return { app, router, ports, providers };
 }

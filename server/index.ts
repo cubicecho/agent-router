@@ -59,11 +59,14 @@ router.runs.start();
 
 const server = app.listen(config.port, LISTEN_HOST, () => {
   console.log(`[server] ready on port ${config.port}`);
-  const names = config.providers.map(({ name }) => name);
+  const names = [...router.snapshot.current().providers.keys()];
   if (names.length === 0) {
-    console.warn('[models] AGENT_ROUTER_PROVIDERS names no provider, so no agent can run.');
+    console.warn('[models] No provider is set, so no agent can run. Add one with setProvider on /graphql.');
   } else {
     console.log(`[models] providers: ${names.join(', ')}`);
+  }
+  if (config.secretKey === null) {
+    console.warn('[models] AGENT_ROUTER_SECRET_KEY is unset, so no provider key can be stored or used.');
   }
   if (config.secureLocalNet) {
     console.warn(

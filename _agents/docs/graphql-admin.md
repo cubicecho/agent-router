@@ -1,6 +1,6 @@
 # Administer agents, workspaces and keys with GraphQL
 
-`/graphql` is the admin's API: agents and their revisions, workspaces, which agents each may run, their keys, workers and runs. This page covers signing in, setting an agent up for an app, changing it, the limits on an operation, and the errors.
+`/graphql` is the admin's API: providers, agents and their revisions, workspaces, which agents each may run, their keys, workers and runs. This page covers signing in, adding a provider, setting an agent up for an app, changing it, the limits on an operation, and the errors.
 
 ## Sign in
 
@@ -14,6 +14,17 @@ gql() {
 ```
 
 Outside production, GraphiQL is at `/graphql` in a browser and introspection is on, which is the reference for every field and filter.
+
+## Add a provider
+
+A provider is an OpenAI-compatible model server, such as Ollama. An agent names its model `<provider>/<model>`, split at the first `/`, so a model's own id may hold more of them. A provider's name holds lowercase letters, digits, `.`, `-` and `_`, and starts with a letter or digit.
+
+```bash
+gql '{"query":"mutation { setProvider(name: \"ollama\", baseUrl: \"http://ollama.lan:11434/v1\") { id apiKeySet } }"}'
+gql '{"query":"{ providers { name baseUrl apiKeySet } }"}'
+```
+
+`setProvider` adds the provider with that name, or changes it, and agents call it from the next request. `apiKey` is sent to that provider alone, as `Authorization: Bearer`. Left out, the provider keeps the key it has; an empty string removes it. Storing a key needs `AGENT_ROUTER_SECRET_KEY` on the host, and the key is encrypted with it. No field serves a key: `apiKeySet` says whether one is set. `deleteProvider(name)` removes one, and the agents naming it stop running.
 
 ## Set an agent up for an app
 
