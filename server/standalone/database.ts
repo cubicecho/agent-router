@@ -1,13 +1,19 @@
 import { connectionOptions, prepareDatabase, requiresSsl } from '@cubicecho/server-kit/db';
+import { holdPostgresLock, type ReleaseLock } from '@cubicecho/server-kit/lock';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import pg from 'pg';
 import { POOL_DEFAULTS } from '../core/defaults.ts';
 import { AGENT_ROUTER_MIGRATIONS, type DB } from '../db/client.ts';
 import { relations } from '../db/relations.ts';
-import { holdPostgresLock, type ReleaseLock } from './lock.ts';
 
 // The standalone host's Postgres: opened, prepared, claimed and migrated at boot, closed at shutdown.
+
+/**
+ * What the lock is on: the same in every standalone agent-router, and not ai-router's, so the two never share a database
+ * by accident.
+ */
+const LOCK_KEY = 'agent-router';
 
 /** How long the lock's connection may sit idle before TCP keepalive probes it. */
 export const LOCK_KEEP_ALIVE_DELAY_MS = 10_000;
@@ -61,7 +67,12 @@ export function openStandaloneDatabase(
         keepAlive: true,
         keepAliveInitialDelayMillis: LOCK_KEEP_ALIVE_DELAY_MS,
       });
-      unlock = await holdPostgresLock(session, onLockLost);
+      unlock = await holdPostgresLock(session, {
+        app: 'agent-router',
+        key: LOCK_KEY,
+        onLost: onLockLost,
+        advice: 'Two on one database would route from different snapshots: stop the other one first.',
+      });
     },
     migrate: async () => {
       await migrate(client, AGENT_ROUTER_MIGRATIONS);
