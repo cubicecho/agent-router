@@ -68,8 +68,11 @@ export interface RunningWorker {
  * @returns The running worker.
  */
 export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): Promise<RunningWorker> {
-  const { url, key, root, host, servers } = config;
+  const { url, key, root, host, servers, hostWarning } = config;
   const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, git, settings = {}, workdir } = deps;
+  if (hostWarning !== undefined) {
+    console.warn(`[worker] ${hostWarning}`);
+  }
   let channel: Channel | undefined;
 
   const sayHello = async (): Promise<void> => {
