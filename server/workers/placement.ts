@@ -39,6 +39,13 @@ export interface PlacementInput {
   maxRunsAtOnce: number;
   /** The worker the run's conversation last ran on, `local`'s id included. Null for none. */
   preferred: string | null;
+  /**
+   * Whether the host has a provider or a pool by this name. A worker on the standard loop calls the host's models, so
+   * it offers only those.
+   *
+   * @param name - The name a model id starts with: a provider's, or a pool's when it has no `/`.
+   */
+  hostHas(name: string): boolean;
 }
 
 /** Where a run goes, or why it can't go anywhere. */
@@ -74,19 +81,25 @@ const FAILURE_OF: Readonly<Record<Refusal, ModelFailure>> = {
  * @param worker - The worker.
  * @param own - The models its own loop offers: as its hello said while online, else as its last hello did.
  * @param model - The model the run calls, or null for an agent on its own endpoint or with none.
+ * @param hostHas - Whether the host has a provider or a pool by a name.
  * @returns For a worker whose loop offers models, whether it offers this one; for one on the standard loop, whether
- * it is given the model's provider or pool, or is given none, which is every one.
+ * the host has the model's provider or pool and the worker is given it, or is given none, which is every one.
  */
-export function offersModel(worker: SnapshotWorker, own: readonly string[], model: string | null): boolean {
+export function offersModel(
+  worker: SnapshotWorker,
+  own: readonly string[],
+  model: string | null,
+  hostHas: (name: string) => boolean,
+): boolean {
   if (own.length > 0) {
     return model !== null && own.includes(model);
   }
-  if (model === null || worker.providers.length === 0) {
+  if (model === null) {
     return true;
   }
   // `<provider>/<model>` goes by its provider; a name with no `/` is a pool's.
   const source = splitModelId(model)?.providerName ?? model;
-  return worker.providers.includes(source);
+  return hostHas(source) && (worker.providers.length === 0 || worker.providers.includes(source));
 }
 
 /**
@@ -128,7 +141,7 @@ export function placeRun(input: PlacementInput): Placed {
     const isOnline = isLocal || input.isOnline(worker.id);
     const own = isLocal ? [] : isOnline ? input.offered(worker.id) : worker.models;
     let refusal: Refusal | null = null;
-    if (offersModel(worker, own, model) === false) {
+    if (offersModel(worker, own, model, input.hostHas) === false) {
       refusal = Refusal.NotOffered;
     } else if (worker.enabled === false) {
       refusal = Refusal.Off;
