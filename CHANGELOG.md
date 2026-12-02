@@ -1,3 +1,9 @@
+# [0.8.0](https://github.com/cubicecho/agent-router/compare/v0.7.0...v0.8.0) (2026-12-02)
+
+### Features
+
+* turn a worker on or off, local included ([9f8fb5a](https://github.com/cubicecho/agent-router/commit/9f8fb5ad9b4feb8bccd354ba568b99fa494d3cd5))
+
 # [0.7.0](https://github.com/cubicecho/agent-router/compare/v0.6.0...v0.7.0) (2026-12-02)
 
 ### Features
