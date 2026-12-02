@@ -1,3 +1,9 @@
+# [0.10.0](https://github.com/cubicecho/agent-router/compare/v0.9.0...v0.10.0) (2026-12-02)
+
+### Features
+
+* place each run on a worker that offers its agent's model ([7e43f77](https://github.com/cubicecho/agent-router/commit/7e43f770bd7a9f7e6991f1f02ffd62b85ce7a519)), closes [#19](https://github.com/cubicecho/agent-router/issues/19)
+
 # [0.9.0](https://github.com/cubicecho/agent-router/compare/v0.8.0...v0.9.0) (2026-12-02)
 
 ### Features
