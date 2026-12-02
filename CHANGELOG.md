@@ -1,3 +1,9 @@
+# [0.5.0](https://github.com/cubicecho/agent-router/compare/v0.4.1...v0.5.0) (2026-12-02)
+
+### Features
+
+* end open event streams cleanly at shutdown ([f6b1339](https://github.com/cubicecho/agent-router/commit/f6b13397b45219b590c6ccae5f596d5ba0dc843f))
+
 ## [0.4.1](https://github.com/cubicecho/agent-router/compare/v0.4.0...v0.4.1) (2026-12-02)
 
 ### Bug Fixes
