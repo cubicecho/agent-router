@@ -1,4 +1,5 @@
-import { index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { id, timestamps } from '@cubicecho/server-kit/columns';
+import { index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { workers } from './workers.ts';
 
 /**
@@ -8,7 +9,7 @@ import { workers } from './workers.ts';
 export const workspaces = pgTable(
   'workspaces',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     /** A short name for people and for imports, such as `min-agent`. Never part of a URL. */
     slug: text('slug').notNull(),
     name: text('name').notNull(),
@@ -18,11 +19,7 @@ export const workspaces = pgTable(
      * deleted. Set only by `setWorkspaceWorker`.
      */
     workerId: uuid('worker_id').references(() => workers.id, { onDelete: 'restrict' }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    ...timestamps(),
   },
   (table) => [uniqueIndex('uq_workspaces_slug').on(table.slug), index('idx_workspaces_worker_id').on(table.workerId)],
 );

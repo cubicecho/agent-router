@@ -34,10 +34,11 @@ function exitOnLockLost(error: Error): never {
   process.exit(1);
 }
 
-const database = openStandaloneDatabase(config.databaseUrl, exitOnLockLost);
+const database = openStandaloneDatabase(config.databaseUrl, config.isProduction, exitOnLockLost);
 console.log(`[db] ${database.location}`);
 try {
-  await database.waitUntilUp();
+  // Before anything is changed: a server too old for the migrations is refused.
+  await database.prepare();
   // Before migrating: a second agent-router on the same database stops here, not racing this one.
   await database.claim();
   await database.migrate();

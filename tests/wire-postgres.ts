@@ -30,6 +30,14 @@ const SESSION_OPEN = Buffer.from([
   5,
   ...Buffer.from('I'),
 ]);
+/** A Query message that rolls back an open transaction. Raw, since `exec` would wait on the lock `runExclusive` holds. */
+const ROLLBACK = (() => {
+  const text = Buffer.from('rollback\0');
+  const header = Buffer.alloc(HEADER_BYTES);
+  header.write('Q');
+  header.writeInt32BE(text.length + LENGTH_BYTES, 1);
+  return Buffer.concat([header, text]);
+})();
 /** What only the connection that holds the lock ever sends. */
 const LOCK_FUNCTION = 'pg_try_advisory_lock';
 
@@ -144,6 +152,8 @@ export async function startWirePostgres(): Promise<WirePostgres> {
     for (const session of [...sessions].filter(isDropped)) {
       session.socket.end(terminated());
     }
+    // Postgres rolls back what a terminated backend left open. Here it is the one session every connection shares.
+    void db.runExclusive(() => db.execProtocolRaw(ROLLBACK));
   };
   return {
     url: `postgres://agents:agents@127.0.0.1:${portOf(server)}/agents`,

@@ -1,6 +1,6 @@
 # Run the standalone host
 
-agent-router runs on its own as a standalone host: one Node process beside a Postgres, serving the admin's GraphQL, an OpenAI-compatible agents endpoint, the same agents over MCP, run records and the worker doors. This page covers starting it, its environment, its paths, and what it leaves out.
+agent-router runs on its own as a standalone host: one Node process beside a Postgres 18 or later, serving the admin's GraphQL, an OpenAI-compatible agents endpoint, the same agents over MCP, run records and the worker doors. This page covers starting it, its environment, its paths, and what it leaves out.
 
 ## With Docker
 
@@ -26,9 +26,26 @@ SECURE_LOCAL_NET=1 \
 npm start
 ```
 
-At boot it waits up to 30 seconds for Postgres, takes an advisory lock, applies its migrations, upgrades stored agents, and marks the runs a stopped router left going as failed. It is ready once `GET /healthz` answers 200.
+At boot it waits up to 60 seconds for Postgres, creates the database when it is missing, and refuses a Postgres older than 18 before it changes anything. Then it takes an advisory lock, applies its migrations, upgrades stored agents, and marks the runs a stopped router left going as failed. It is ready once `GET /healthz` answers 200.
 
 It holds the lock on a connection of its own for as long as it runs. When that connection drops, as in a Postgres restart, the lock is gone and another agent-router could claim the database, so the host logs `[db] The database lock was lost` and exits with code 1. Run it under something that restarts it, as `docker-compose.yml` does with `restart: unless-stopped`: starting again takes the lock again, and marks the runs that were cut off as failed. Losing any other connection doesn't stop it: only what was running on that connection fails, and the next query opens another.
+
+In production (`NODE_ENV=production`) it insists on TLS to a Postgres that is not on a private network, unless `DATABASE_URL` sets its own `sslmode`. A host such as `postgres`, `db.lan` or `10.0.0.5` is private.
+
+## Upgrading from Postgres 17
+
+Versions before this one ran on Postgres 17, and this one refuses it. 18 can't read 17's files, and its image mounts the volume at `/var/lib/postgresql`, so upgrade the volume **before** starting the new compose file, and keep the volume's name:
+
+```bash
+docker compose down
+# The way back: a copy of the volume.
+docker run --rm -v agent-router_agent_router_pgdata:/from -v agent-router_pgdata_17:/to alpine cp -a /from/. /to/
+docker run --rm -e PGAUTO_ONESHOT=yes -e POSTGRES_USER=agents \
+  -v agent-router_agent_router_pgdata:/var/lib/postgresql pgautoupgrade/pgautoupgrade:18-alpine
+docker compose up -d --wait
+```
+
+If the upgrade fails, don't start 18: the half-made folder looks like an empty database. Put the copy back. The development volume is `agent-router-dev_agent_router_dev_pgdata`: upgrade it the same way, or start it empty with `docker compose -f docker-compose.dev.yml down -v`, which deletes its data.
 
 ## Environment
 
@@ -54,7 +71,7 @@ A provider's name holds lowercase letters, digits, `.`, `-` and `_`, and starts 
 | `/mcp` | a workspace key | [The agents as MCP tools](mcp.md) |
 | `/runs` | a workspace key | [Run records and events](runs.md) |
 | `/workers` | a worker key | The doors a [worker](workers.md) dials |
-| `/healthz` | none | `{ ok, version }`, or 503 when the database doesn't answer |
+| `/healthz` | none | `{ ok, version }`, or 503 with `ok: false` when the database doesn't answer. Why is in the log |
 
 A workspace key starts `air_`, and a worker key `aiw_`. Either goes in `Authorization: Bearer` or `x-api-key`. Two different keys in one request are refused.
 

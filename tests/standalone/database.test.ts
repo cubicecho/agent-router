@@ -1,7 +1,11 @@
 import { Socket } from 'node:net';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { openStandaloneDatabase, type StandaloneDatabase } from '../../server/standalone/database.ts';
+import {
+  LOCK_KEEP_ALIVE_DELAY_MS,
+  openStandaloneDatabase,
+  type StandaloneDatabase,
+} from '../../server/standalone/database.ts';
 import { startWirePostgres, type WirePostgres } from '../wire-postgres.ts';
 
 /** A query the server is told to leave unanswered. */
@@ -34,20 +38,17 @@ describe('the standalone database, when a connection drops', () => {
    * @returns The database.
    */
   async function claimed(): Promise<StandaloneDatabase> {
-    const database = openStandaloneDatabase(postgres.url, onLockLost);
+    const database = openStandaloneDatabase(postgres.url, false, onLockLost);
     onTestFinished(() => database.close());
     await database.claim();
     return database;
   }
 
-  it('logs an idle pool connection that drops, and carries on', async () => {
+  it('carries on when an idle pool connection drops', async () => {
     const database = await claimed();
-    await database.waitUntilUp();
+    await database.prepare();
     postgres.dropPool();
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
-    expect(warn.mock.calls[0]).toEqual([
-      '[db] an idle connection dropped: terminating connection due to administrator command',
-    ]);
+    await vi.waitFor(() => expect(postgres.connections()).toBe(1));
     await database.db.execute(sql`select 1`);
     expect(onLockLost).not.toHaveBeenCalled();
   });
@@ -90,13 +91,14 @@ describe('the standalone database, when a connection drops', () => {
     const setKeepAlive = vi.spyOn(Socket.prototype, 'setKeepAlive');
     onTestFinished(() => setKeepAlive.mockRestore());
     const database = await claimed();
-    await database.waitUntilUp();
+    await database.prepare();
     expect(postgres.connections()).toBe(2);
-    expect(setKeepAlive).toHaveBeenCalledExactlyOnceWith(true, expect.any(Number));
+    // postgres-js turns keepalive on for the pool's own connections too.
+    expect(setKeepAlive).toHaveBeenCalledWith(true, LOCK_KEEP_ALIVE_DELAY_MS);
   });
 
   it('says nothing of a lock it lets go of itself', async () => {
-    const database = openStandaloneDatabase(postgres.url, onLockLost);
+    const database = openStandaloneDatabase(postgres.url, false, onLockLost);
     await database.claim();
     await database.close();
     await vi.waitFor(() => expect(postgres.connections()).toBe(0));
@@ -104,7 +106,7 @@ describe('the standalone database, when a connection drops', () => {
   });
 
   it('says nothing of a lock whose connection drops while it is being let go of', async () => {
-    const database = openStandaloneDatabase(postgres.url, onLockLost);
+    const database = openStandaloneDatabase(postgres.url, false, onLockLost);
     await database.claim();
     const closing = database.close();
     postgres.dropLock();
@@ -113,7 +115,7 @@ describe('the standalone database, when a connection drops', () => {
   });
 
   it('refuses to claim a Postgres that is gone, and still closes', async () => {
-    const database = openStandaloneDatabase(NOBODY, onLockLost);
+    const database = openStandaloneDatabase(NOBODY, false, onLockLost);
     await expect(database.claim()).rejects.toThrow('ECONNREFUSED');
     await database.close();
     expect(onLockLost).not.toHaveBeenCalled();

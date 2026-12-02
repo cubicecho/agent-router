@@ -1,10 +1,11 @@
 /** Postgres's code for a unique violation. */
 const PG_UNIQUE_VIOLATION = '23505';
 
-/** The parts of a driver error this reads. */
+/** The parts of a driver error this reads. pg and PGlite name the constraint one way, and postgres-js the other. */
 interface PgErrorFields {
   code?: unknown;
   constraint?: unknown;
+  constraint_name?: unknown;
 }
 
 /**
@@ -15,7 +16,7 @@ interface PgErrorFields {
  */
 function pgErrorOf(error: unknown): PgErrorFields | null {
   for (let current: unknown = error; typeof current === 'object' && current !== null; ) {
-    if ('constraint' in current) {
+    if ('constraint' in current || 'constraint_name' in current) {
       return current;
     }
     current = 'cause' in current ? current.cause : 'originalError' in current ? current.originalError : null;
@@ -42,6 +43,7 @@ export function violatedUniqueIndex(error: unknown): string | null {
  */
 function violated(error: unknown, code: string): string | null {
   const pgError = pgErrorOf(error);
-  const isViolation = pgError?.code === code && typeof pgError.constraint === 'string';
-  return isViolation ? String(pgError?.constraint) : null;
+  const name = pgError?.constraint ?? pgError?.constraint_name;
+  const isViolation = pgError?.code === code && typeof name === 'string';
+  return isViolation ? name : null;
 }

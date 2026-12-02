@@ -1,17 +1,7 @@
 import type { AgentLoopOptions, AppPart } from '@cubicecho/agent-core';
+import { id, moment } from '@cubicecho/server-kit/columns';
 import { sql } from 'drizzle-orm';
-import {
-  boolean,
-  check,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { agentRevisions } from './agent-revisions.ts';
 import { agents } from './agents.ts';
 import { conversations } from './conversations.ts';
@@ -97,7 +87,7 @@ export interface RunResume {
 export const runs = pgTable(
   'runs',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     workspaceId: uuid('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }),
     /** The workspace's slug when the run started, as usage and activity name it. */
     workspaceName: text('workspace_name').notNull(),
@@ -139,11 +129,11 @@ export const runs = pgTable(
     idempotencyKey: text('idempotency_key'),
     /** The SHA-256 of the request body, less `stream` and `stream_options`, that the key was first sent with. */
     requestHash: text('request_hash'),
-    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    startedAt: moment('started_at').notNull().defaultNow(),
     /** Null while it runs or waits. */
-    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    finishedAt: moment('finished_at'),
     /** When it last began waiting for the app's answer. Null unless it waits. */
-    waitingSince: timestamp('waiting_since', { withTimezone: true }),
+    waitingSince: moment('waiting_since'),
     /**
      * The ids of the calls it last handed back, which a resume is matched by. Kept once it expires, so a late answer
      * is told so.
@@ -167,6 +157,8 @@ export const runs = pgTable(
     index('idx_runs_revision_id').on(table.revisionId),
     index('idx_runs_status').on(table.status),
     index('idx_runs_worker_id').on(table.workerId),
+    // Whole, beside the partial one below: deleting a conversation sets every one of its runs' to null.
+    index('idx_runs_conversation_id').on(table.conversationId),
     index('idx_runs_workspace_id_session_key')
       .on(table.workspaceId, table.sessionKey, table.startedAt)
       .where(sql`${table.sessionKey} is not null`),

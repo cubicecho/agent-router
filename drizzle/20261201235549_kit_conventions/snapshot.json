@@ -1,0 +1,351 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "2f321baa-4ca8-4968-a6d8-04e382617241",
+  "prevIds": [
+    "9aa0f2e4-bd5e-449a-b00c-6ef333ed3c4b"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "agent_revisions",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.agent_revisions.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.agent_revisions",
+        "n|sch|public",
+        "n|col|public.agent_revisions.id"
+      ],
+      "sqlHash": "f2b1fc87d68a68bb"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "agents",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.agents.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.agents",
+        "n|sch|public",
+        "n|col|public.agents.id"
+      ],
+      "sqlHash": "4298b377ccfe75bc"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "conversations",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.conversations.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.conversations",
+        "n|sch|public",
+        "n|col|public.conversations.id"
+      ],
+      "sqlHash": "7faf33866eec480c"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "runs",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.runs.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.runs",
+        "n|sch|public",
+        "n|col|public.runs.id"
+      ],
+      "sqlHash": "1ba22a431be0929d"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "workers",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.workers.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.workers",
+        "n|sch|public",
+        "n|col|public.workers.id"
+      ],
+      "sqlHash": "d30161f1ca345b6a"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "workspace_agent_disabled_servers",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.workspace_agent_disabled_servers.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_agent_disabled_servers",
+        "n|sch|public",
+        "n|col|public.workspace_agent_disabled_servers.id"
+      ],
+      "sqlHash": "6fac8d457ce0dd06"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "workspace_agent_disabled_tools",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.workspace_agent_disabled_tools.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_agent_disabled_tools",
+        "n|sch|public",
+        "n|col|public.workspace_agent_disabled_tools.id"
+      ],
+      "sqlHash": "8d20a7a628b07ac9"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "workspace_agents",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.workspace_agents.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_agents",
+        "n|sch|public",
+        "n|col|public.workspace_agents.id"
+      ],
+      "sqlHash": "1a074eb6a27ff194"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "workspace_keys",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.workspace_keys.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_keys",
+        "n|sch|public",
+        "n|col|public.workspace_keys.id"
+      ],
+      "sqlHash": "a2c6b8bdd4779ed4"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "workspaces",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.workspaces.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.workspaces.id"
+      ],
+      "sqlHash": "d2b354bfe6ea59f7"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agents",
+        "idx_agents_live_revision_id"
+      ],
+      "writes": [
+        "s|idx|public.idx_agents_live_revision_id",
+        "n|idx|public.idx_agents_live_revision_id",
+        "e|idx|public.idx_agents_live_revision_id",
+        "n|rel|public.idx_agents_live_revision_id"
+      ],
+      "reads": [
+        "n|tbl|public.agents",
+        "n|sch|public",
+        "n|col|public.agents.live_revision_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "runs",
+        "idx_runs_conversation_id"
+      ],
+      "writes": [
+        "s|idx|public.idx_runs_conversation_id",
+        "n|idx|public.idx_runs_conversation_id",
+        "e|idx|public.idx_runs_conversation_id",
+        "n|rel|public.idx_runs_conversation_id"
+      ],
+      "reads": [
+        "n|tbl|public.runs",
+        "n|sch|public",
+        "n|col|public.runs.conversation_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agents",
+        "name": "idx_agents_live_revision_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "live_revision_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "runs",
+        "name": "idx_runs_conversation_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "conversation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"agent_revisions\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"agents\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"conversations\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"runs\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"workers\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"workspace_agent_disabled_servers\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"workspace_agent_disabled_tools\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"workspace_agents\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"workspace_keys\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"workspaces\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    }
+  ]
+}
