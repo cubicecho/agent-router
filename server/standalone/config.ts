@@ -43,7 +43,7 @@ export interface StandaloneConfig {
   secureLocalNet: boolean;
   /** A Bearer token that is the admin on `/graphql`. Never logged. */
   adminToken: string | null;
-  /** Whether GraphiQL and introspection are off. */
+  /** Whether GraphiQL is off, and introspection too unless `secureLocalNet` is on. */
   isProduction: boolean;
 }
 

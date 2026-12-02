@@ -13,7 +13,7 @@ gql() {
 }
 ```
 
-Outside production, GraphiQL is at `/graphql` in a browser and introspection is on, which is the reference for every field and filter.
+Outside production, GraphiQL is at `/graphql` in a browser and introspection is on, which is the reference for every field and filter. With `SECURE_LOCAL_NET` on, introspection is on in production too, so a tool such as a GraphQL explorer can read the schema.
 
 ## Add a provider
 

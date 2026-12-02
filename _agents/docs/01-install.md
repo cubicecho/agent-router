@@ -61,9 +61,9 @@ An empty variable counts as unset.
 | `DATABASE_URL` | required | A `postgres://` URL |
 | `PORT` | `3100` | Where it listens, on every interface |
 | `AGENT_ROUTER_SECRET_KEY` | none | At least 16 characters. Provider keys are encrypted with it. Without it, no provider key can be stored or sent |
-| `SECURE_LOCAL_NET` | off | `1` or `true`: a `/graphql` request that presents no key or token is the admin. Only for a private network |
+| `SECURE_LOCAL_NET` | off | `1` or `true`: a `/graphql` request that presents no key or token is the admin, and introspection is on even in production. Only for a private network |
 | `AGENT_ROUTER_ADMIN_TOKEN` | none | A token that is the admin on `/graphql`, sent as `Authorization: Bearer` |
-| `NODE_ENV` | none | `production` turns GraphiQL and introspection off. The image sets it |
+| `NODE_ENV` | none | `production` turns GraphiQL off, and introspection too unless `SECURE_LOCAL_NET` is on. The image sets it |
 
 Providers are not in the environment: the admin sets them on `/graphql` ([Add a provider](graphql-admin.md#add-a-provider)), and they are stored in the database.
 

@@ -40,8 +40,9 @@ export interface GraphQLHandlerDeps {
   people: PeoplePort;
   /** The host's providers, served beside agent-router's fields. */
   providers: ProviderStore;
-  /** A request that presents no credential is the admin. */
+  /** A request that presents no credential is the admin, and introspection stays on even in production. */
   secureLocalNet: boolean;
+  /** Turns GraphiQL off, and introspection too unless `secureLocalNet` is on. */
   isProduction: boolean;
   now?: () => Date;
 }
@@ -77,7 +78,11 @@ export function createStandaloneGraphQL({
     graphiql: isProduction === false,
     logging: graphqlLogger,
     requestId: REQUEST_ID,
-    plugins: [useOperationLimits(OPERATION_LIMITS), ...(isProduction ? [useNoIntrospection()] : [])],
+    // On a trusted network the schema is no secret, and tools such as Symphony read it by introspection.
+    plugins: [
+      useOperationLimits(OPERATION_LIMITS),
+      ...(isProduction && secureLocalNet === false ? [useNoIntrospection()] : []),
+    ],
     context: async ({ request }): Promise<AgentContext> => {
       let caller: Caller | null;
       try {
