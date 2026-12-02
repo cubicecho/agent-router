@@ -1,3 +1,9 @@
+## [0.4.1](https://github.com/cubicecho/agent-router/compare/v0.4.0...v0.4.1) (2026-12-02)
+
+### Bug Fixes
+
+* wait for a stopping agent-router's lock, with server-kit's lock ([aebb4cc](https://github.com/cubicecho/agent-router/commit/aebb4cce74f695d9fe28e480466c02412e73f884))
+
 # [0.4.0](https://github.com/cubicecho/agent-router/compare/v0.3.0...v0.4.0) (2026-12-02)
 
 ### Bug Fixes
