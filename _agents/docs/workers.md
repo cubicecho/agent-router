@@ -29,6 +29,8 @@ AGENT_ROUTER_URL=http://agent-router.lan:3100 AGENT_ROUTER_WORKER_KEY=aiw_... \
 WORKER_CONFIG=./worker.json agent-router-worker
 ```
 
+In a container, set `WORKER_HOST` to the machine's name: the container's own host name is its id, and that is what the router would show as the worker's `host`.
+
 From a checkout, `npm run worker` is the same program. The package's own pages cover [its environment](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/01-install.md), [its servers](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/local-servers.md) and [a custom loop](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/custom-loop.md).
 
 ## See what it offers
