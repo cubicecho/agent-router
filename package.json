@@ -1,6 +1,6 @@
 {
   "name": "@cubicecho/agent-router",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "license": "MIT",
   "description": "ai-router's agent half as a server package: agents, revisions, runs, the agent loop and workers. A host mounts it.",

@@ -1,3 +1,10 @@
+# [0.9.0](https://github.com/cubicecho/agent-router/compare/v0.8.0...v0.9.0) (2026-12-02)
+
+### Features
+
+* record the model each run called, and the model a worker's own loop calls ([47e44a9](https://github.com/cubicecho/agent-router/commit/47e44a93543d364fabab4ea5dcf2a1b0e83ade4f)), closes [#15](https://github.com/cubicecho/agent-router/issues/15)
+* **worker:** warn when the machine it reports is a container's id ([584393d](https://github.com/cubicecho/agent-router/commit/584393da2e5a8e88ff046e8368b69e1870fa638d)), closes [#16](https://github.com/cubicecho/agent-router/issues/16)
+
 # [0.8.0](https://github.com/cubicecho/agent-router/compare/v0.7.0...v0.8.0) (2026-12-02)
 
 ### Features
