@@ -12,6 +12,7 @@ import { API_KEY_HEADER, ConflictingKeysError, readCaller } from '../auth/caller
 import { type AgentContext, CALLER_USER, type Caller } from '../core/context.ts';
 import type { DB } from '../db/client.ts';
 import type { PeoplePort } from '../ports.ts';
+import type { StandaloneModels } from './models.ts';
 import { STANDALONE_ADMIN } from './ports.ts';
 import { withProviderFields } from './provider-fields.ts';
 import type { ProviderStore } from './providers.ts';
@@ -40,6 +41,8 @@ export interface GraphQLHandlerDeps {
   people: PeoplePort;
   /** The host's providers, served beside agent-router's fields. */
   providers: ProviderStore;
+  /** Lists each provider's models, for `Provider.models`. */
+  models: Pick<StandaloneModels, 'modelsOf'>;
   /** A request that presents no credential is the admin, and introspection stays on even in production. */
   secureLocalNet: boolean;
   /** Turns GraphiQL off, and introspection too unless `secureLocalNet` is on. */
@@ -68,12 +71,13 @@ export function createStandaloneGraphQL({
   router,
   people,
   providers,
+  models,
   secureLocalNet,
   isProduction,
   now = () => new Date(),
 }: GraphQLHandlerDeps) {
   return createYoga<Record<string, unknown>, AgentContext>({
-    schema: withProviderFields(router.schema, providers),
+    schema: withProviderFields(router.schema, providers, models),
     graphqlEndpoint: '/graphql',
     graphiql: isProduction === false,
     logging: graphqlLogger,

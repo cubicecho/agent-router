@@ -218,6 +218,8 @@ describe('agent-router on its own', () => {
       { baseUrl: `http://127.0.0.1:${portOf(provider)}/v1`, apiKey: PROVIDER_KEY },
     );
     expect(setProvider).toEqual({ name: 'fake', baseUrl: expect.stringContaining('/v1'), apiKeySet: true });
+    const { providers } = await asAdmin('{ providers { name models { id ref contextLength } } }');
+    expect(providers).toEqual([{ name: 'fake', models: [{ id: 'm1', ref: 'fake/m1', contextLength: 8_192 }] }]);
     const stored = await db?.execute<{ api_key_sealed: string }>(sql`select api_key_sealed from standalone_providers`);
     const sealed = stored?.rows[0]?.api_key_sealed ?? '';
     expect(sealed).toMatch(/^v1:/);

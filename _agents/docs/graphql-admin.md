@@ -24,7 +24,7 @@ gql '{"query":"mutation { setProvider(name: \"ollama\", baseUrl: \"http://ollama
 gql '{"query":"{ providers { name baseUrl apiKeySet } }"}'
 ```
 
-`setProvider` adds the provider with that name, or changes it, and agents call it from the next request. `apiKey` is sent to that provider alone, as `Authorization: Bearer`. Left out, the provider keeps the key it has; an empty string removes it. Storing a key needs `AGENT_ROUTER_SECRET_KEY` on the host, and the key is encrypted with it. No field serves a key: `apiKeySet` says whether one is set. `deleteProvider(name)` removes one, and the agents naming it stop running.
+`setProvider` adds the provider with that name, or changes it, and agents call it from the next request. `apiKey` is sent to that provider alone, as `Authorization: Bearer`. Left out, the provider keeps the key it has; an empty string removes it. Storing a key needs `AGENT_ROUTER_SECRET_KEY` on the host, and the key is encrypted with it. No field serves a key: `apiKeySet` says whether one is set. `models` lists what the provider serves at its `/models`, each with its `ref` as an agent names it (`<provider>/<id>`); it is read at most once a minute, and is empty when the provider can't be reached. `deleteProvider(name)` removes one, and the agents naming it stop running.
 
 ## Set an agent up for an app
 
