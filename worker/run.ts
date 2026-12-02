@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { type RunEventInput, type Runtime, stamp } from '@cubicecho/agent-core';
+import { type RunEventInput, stamp } from '@cubicecho/agent-core';
 import { z } from 'zod';
 import { WORKER_DEFAULTS, type WorkerSettings } from '../server/core/defaults.ts';
 import { errorMessage } from '../server/core/error-message.ts';
@@ -11,7 +11,7 @@ import type {
   RunPorts,
   ToolCallOptions,
 } from '../server/runner/assignment.ts';
-import { executeRun } from '../server/runner/execute.ts';
+import { executeRun, type LoopRuntime } from '../server/runner/execute.ts';
 import {
   type RouterToolAnswer,
   RUN_NOT_FOUND,
@@ -64,7 +64,7 @@ export interface RunHostOptions {
   /** The worker's own servers. Absent when it has none. */
   local?: LocalServers;
   /** agent-core's runtime, whose loop the runs use. */
-  runtime: Pick<Runtime, 'runAgentLoop'>;
+  runtime: LoopRuntime;
   /**
    * Makes the requests.
    *

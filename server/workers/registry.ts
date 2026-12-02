@@ -89,7 +89,7 @@ export interface WorkerRegistry {
 async function recordSeen(
   db: DB,
   workerId: string,
-  fields: Partial<Pick<WorkerHello, 'host' | 'version'>>,
+  fields: { host?: string; version?: string; model?: string | null },
 ): Promise<void> {
   try {
     await db
@@ -134,7 +134,8 @@ export function createWorkerRegistry(db: DB): WorkerRegistry {
     },
     async hello(workerId, hello) {
       hellos.set(workerId, hello);
-      await recordSeen(db, workerId, { host: hello.host, version: hello.version });
+      // A worker that no longer says its model has none of its own now.
+      await recordSeen(db, workerId, { host: hello.host, version: hello.version, model: hello.model ?? null });
     },
     isOnline: (workerId) => channels.has(workerId),
     localServers: (workerId) => (channels.has(workerId) ? (hellos.get(workerId)?.servers ?? []) : []),

@@ -184,6 +184,9 @@ describe('the agents endpoint', () => {
     // name; the tool under a valid name.
     const [first] = h.received;
     expect(first?.model).toBe('m1');
+    const [recorded] = await h.db.select({ model: runs.model }).from(runs);
+    // The run records the model as the agent names it, which the router asked the provider for as m1.
+    expect(recorded?.model).toBe('fake/m1');
     expect(first?.temperature).toBe(0.9);
     expect(first?.top_k).toBe(40);
     const messages = Array.isArray(first?.messages) ? first.messages : [];

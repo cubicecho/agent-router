@@ -121,6 +121,8 @@ export interface AnsweredOutcome {
   finishReason: AgentLoopResult['turn']['finishReason'];
   /** The loop ids of the app tool calls handed back, in the order they were made. Empty for an answer. */
   handedBack: string[];
+  /** The model the loop called, when it called one itself rather than through `RunPorts.modelFetch`. */
+  model?: string;
 }
 
 /** A stretch the loop failed, or was stopped. */
@@ -130,6 +132,8 @@ export interface FailedOutcome {
   error: string;
   /** What the model spent before it failed, when the loop knows. */
   usage: LoopUsage | undefined;
+  /** The model the loop called, when it called one itself rather than through `RunPorts.modelFetch`. */
+  model?: string;
 }
 
 /** How a stretch's loop ended. */

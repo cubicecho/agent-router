@@ -148,6 +148,11 @@ export const runs = pgTable(
     error: text('error'),
     /** What it answered. Null until it completes. */
     answer: jsonb('answer').$type<RunAnswer>(),
+    /**
+     * The model its loop called, as the loop named it: what its model calls through the router asked for, or what a
+     * worker whose own loop calls its model reported. Its latest stretch's. Null when neither said.
+     */
+    model: text('model'),
   },
   (table) => [
     // Nulls are distinct, so runs sent without a key never clash.

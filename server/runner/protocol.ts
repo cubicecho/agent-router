@@ -108,6 +108,11 @@ export const workerHelloSchema = z.object({
    * a worker that restarted holds none. Absent, from a worker older than the field, the router keeps them.
    */
   runs: z.array(z.string().min(1)).optional(),
+  /**
+   * The model its own loop calls, for a worker whose loop picks its model itself rather than calling the router's.
+   * Absent for one that calls the router's, or from a worker older than the field.
+   */
+  model: z.string().min(1).optional(),
 });
 export type WorkerHello = z.infer<typeof workerHelloSchema>;
 
@@ -144,9 +149,15 @@ export const runOutcomeSchema = z.discriminatedUnion('ok', [
     loaded: z.array(z.string()),
     finishReason: z.unknown(),
     handedBack: z.array(z.string()),
+    model: z.string().min(1).optional(),
   }),
   // A failure's usage may be unknown, and JSON leaves an undefined one out.
-  z.object({ ok: z.literal(false), error: z.string(), usage: z.unknown().optional() }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    usage: z.unknown().optional(),
+    model: z.string().min(1).optional(),
+  }),
 ]);
 
 /** Re-exported so both ends name the same shapes. */

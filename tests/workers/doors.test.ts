@@ -306,6 +306,8 @@ describe('the worker doors', () => {
     expect(fake.localCalls).toEqual([{ server: 'box', tool: 'uname', args: {} }]);
     const [row] = await h.db.select().from(runs);
     expect(row).toMatchObject({ status: RunStatus.Completed, workerId: worker.id });
+    // Its model calls went through the door, so the router saw the model they asked for, as an agent names it.
+    expect(row?.model).toBe('fake/m1');
     const events = await eventsOf(base, row.id);
     expectInOrder(events);
     expect(events[0]).toMatchObject({ kind: RunEventKind.Notice, text: `Running on worker gpu-box (${HOST})` });
@@ -506,6 +508,39 @@ describe('the worker doors', () => {
     expect((await answer).status).toBe(HttpStatus.InternalServerError);
     const row = await h.runReaches(assignment.runId, RunStatus.Failed);
     expect(row.error).toBe('finished by the worker');
+  });
+
+  it('records the model a worker whose own loop calls its model reports, on the run and in its hello', async () => {
+    const worker = await placeOnWorker();
+    const base = await startWithWorkers();
+    const fake = new FakeWorker(base, worker.secret);
+    fake.onAssign = () => {};
+    await fake.dialIn([LOCAL], []);
+    const said = { host: HOST, version: '0.0.0-test', servers: [], runs: [], model: 'own/model-a' };
+    expect((await fake.door(WorkerDoor.Hello, said)).status).toBe(HttpStatus.Ok);
+    const [seen] = await h.db.select().from(workers).where(eq(workers.id, worker.id));
+    expect(seen?.model).toBe('own/model-a');
+
+    const answer = h.complete(base, { model: 'helper', messages: [QUESTION] });
+    await fake.heard(ChannelMessageType.Assign);
+    const [assignment] = fake.assignments;
+    const finished = await fake.finish(assignment.runId, {
+      ok: false,
+      error: 'finished by the worker',
+      usage: undefined,
+      model: 'own/model-b',
+    });
+
+    expect(finished.status).toBe(HttpStatus.Ok);
+    expect((await answer).status).toBe(HttpStatus.InternalServerError);
+    const row = await h.runReaches(assignment.runId, RunStatus.Failed);
+    expect(row.model).toBe('own/model-b');
+    expect(h.received).toHaveLength(0);
+
+    // A hello that no longer says a model clears it.
+    expect((await fake.door(WorkerDoor.Hello, { ...said, model: undefined })).status).toBe(HttpStatus.Ok);
+    const [after] = await h.db.select().from(workers).where(eq(workers.id, worker.id));
+    expect(after?.model).toBeNull();
   });
 
   it('keeps a run sent on the channel the hello comes on, which the worker may not have read yet', async () => {

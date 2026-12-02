@@ -99,6 +99,25 @@ export interface Idempotency {
   hash: string;
 }
 
+/**
+ * Reads the model a model call asks for.
+ *
+ * @param body - The call's body, as a loop sends it.
+ * @returns The request's `model`, or null for a body that names none, such as a `GET /models`.
+ */
+function modelNamed(body: RequestInit['body'] | undefined): string | null {
+  if (typeof body !== 'string') {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const model = isRecord(parsed) ? parsed.model : undefined;
+    return typeof model === 'string' && model !== '' ? model : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What a run starts or resumes from: who asked, which agent, and the checked, resolved request. */
 export interface RunInput {
   workspace: SnapshotWorkspace;
@@ -790,6 +809,24 @@ export function createRunService({
    *
    * @param finished - How it ended.
    */
+  /**
+   * Records the model a run's stretch called. Never fails the run: a write that fails is logged.
+   *
+   * @param runId - The run.
+   * @param model - The model, or null when the stretch said none, which leaves what is recorded.
+   * @returns Resolves once it is written.
+   */
+  const recordModel = async (runId: string, model: string | null): Promise<void> => {
+    if (model === null) {
+      return;
+    }
+    try {
+      await db.update(runs).set({ model }).where(eq(runs.id, runId));
+    } catch (error) {
+      console.error(`[runs] could not record run ${runId}'s model: ${errorMessage(error)}`);
+    }
+  };
+
   const record = async (finished: FinishedRun): Promise<void> => {
     try {
       await db
@@ -1128,14 +1165,21 @@ export function createRunService({
       appTools,
     };
     let finished: FinishedRun;
+    // The model the stretch's calls through the router asked for. A loop that calls its model itself says it instead.
+    const ran: { model: string | null } = { model: null };
+    const modelFetch: typeof globalThis.fetch = (url, init) => {
+      ran.model = modelNamed(init?.body) ?? ran.model;
+      return input.modelFetch(url, init);
+    };
     try {
       const runsOn = segment.workerId === null ? worker : workers.worker(segment.workerId);
       const outcome = await runsOn.execute(assignment, {
-        modelFetch: input.modelFetch,
+        modelFetch,
         callRouterTool,
         publish: heard,
         signal: runSignal,
       });
+      ran.model = outcome.model ?? ran.model;
       if (outcome.ok) {
         // A cancel that came as the loop ended still cancels: the run hasn't answered yet.
         cancelled.throwIfAborted();
@@ -1153,6 +1197,7 @@ export function createRunService({
           say({ kind: RunEventKind.Notice, text: `the run waits for the app to answer ${count} it handed back.` });
           await counted;
           await keepConversation(segment.conversationId, null);
+          await recordModel(runId, ran.model);
           await recordWait(finished, {
             messages: transcript,
             handedBack,
@@ -1184,6 +1229,7 @@ export function createRunService({
     }
     say({ kind: RunEventKind.Done, ok: isCompleted, text: finished.error ?? '' });
     await counted;
+    await recordModel(runId, ran.model);
     await record(finished);
     await bus.close(runId);
     return finished;

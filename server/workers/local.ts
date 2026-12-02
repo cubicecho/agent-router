@@ -1,5 +1,4 @@
-import type { Runtime } from '@cubicecho/agent-core';
-import { executeRun } from '../runner/execute.ts';
+import { executeRun, type LoopRuntime } from '../runner/execute.ts';
 import type { RunWorker } from './worker.ts';
 
 /**
@@ -8,6 +7,6 @@ import type { RunWorker } from './worker.ts';
  * @param runtime - agent-core's runtime, whose caches its loops share.
  * @returns The worker.
  */
-export function createLocalWorker(runtime: Pick<Runtime, 'runAgentLoop'>): RunWorker {
+export function createLocalWorker(runtime: LoopRuntime): RunWorker {
   return { execute: (assignment, ports) => executeRun(assignment, ports, runtime) };
 }

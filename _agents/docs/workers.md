@@ -34,10 +34,12 @@ From a checkout, `npm run worker` is the same program. The package's own pages c
 ## See what it offers
 
 ```bash
-gql '{"query":"{ workers { id name online localServers host version lastSeenAt } }"}'
+gql '{"query":"{ workers { id name online localServers host version model lastSeenAt } }"}'
 ```
 
 Select `id` whenever you select `online` or `localServers`. `local` is the built-in worker inside the router: always online, with no servers.
+
+`model` is set only for a worker that runs its own agent loop, with a provider and model set inside it: what its hello said. Such a worker never calls the model in the agent's document. A run's own `model` says what it called.
 
 Every agent of the workspace reaches all the worker's servers, as `<server>__<tool>`. A request narrows them with `agent_core.servers`.
 
