@@ -41,12 +41,12 @@ mutation {
 ```
 
 ```graphql
-mutation ($workspace: UUID!, $worker: UUID) {
-  setWorkspaceWorker(workspaceId: $workspace, workerId: $worker) { id }
+mutation ($workspace: UUID!, $worker: UUID!) {
+  setWorkspaceWorkers(workspaceId: $workspace, workerIds: [$worker]) { id }
 }
 ```
 
-Every run of that workspace goes to the worker from then on. While the worker is offline, the router refuses them with 503 `worker_offline`. A null `workerId` moves the workspace back into the router.
+Every run of that workspace goes to the worker from then on, when it offers the agent's model: this program offers every model of the router's providers, unless the admin gives it some with `attachProvider`. While it is offline, the router refuses them with 503 `worker_offline`. An empty `workerIds` lets the workspace's runs go to any worker.
 
 ## The Docker image
 

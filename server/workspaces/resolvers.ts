@@ -1,16 +1,17 @@
 import { badInput, notFound, parseOrThrow } from '@cubicecho/server-kit/graphql';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { extendSchema, type GraphQLSchema, parse } from 'graphql';
 import { requireUser } from '../auth/caller.ts';
 import { mintKey } from '../auth/keys.ts';
 import type { AgentContext } from '../core/context.ts';
 import { MS_PER_DAY } from '../core/wire.ts';
 import type { Transaction } from '../db/client.ts';
-import { LOCAL_WORKER_NAME, workers } from '../db/tables/workers.ts';
+import { workers } from '../db/tables/workers.ts';
 import { workspaceAgentDisabledServers } from '../db/tables/workspace-agent-disabled-servers.ts';
 import { workspaceAgentDisabledTools } from '../db/tables/workspace-agent-disabled-tools.ts';
 import { workspaceAgents } from '../db/tables/workspace-agents.ts';
 import { workspaceKeys } from '../db/tables/workspace-keys.ts';
+import { workspaceWorkers } from '../db/tables/workspace-workers.ts';
 import { workspaces } from '../db/tables/workspaces.ts';
 import { objectType } from '../graphql/object-type.ts';
 import { tellHost } from '../graphql/write-guards.ts';
@@ -63,7 +64,7 @@ const WORKSPACES_SDL = parse(`
       enabled: Boolean!
     ): Boolean!
     """
-    Makes a workspace that starts like another: the same agents, the same worker, and the same servers and tools
+    Makes a workspace that starts like another: the same agents, the same workers, and the same servers and tools
     turned off for each agent. The host copies what it keeps for the workspace, such as its servers' entries, so its
     runs reach what the other's do. It never copies keys or secrets: the new workspace has no key until one is made.
     """
@@ -75,10 +76,11 @@ const WORKSPACES_SDL = parse(`
       description: String
     ): Workspace!
     """
-    Sets the worker a workspace's agent loops run on, from its next run. Null, or the local worker, runs them inside
-    the router.
+    Pins a workspace's runs to these workers, in the order to prefer them when they are as busy, from its next run. A
+    run goes to one of them that offers its agent's model. An empty list unpins it: its runs go to any worker that
+    offers the model. Include the local worker to let them run inside the router.
     """
-    setWorkspaceWorker(workspaceId: UUID!, workerId: UUID): Workspace!
+    setWorkspaceWorkers(workspaceId: UUID!, workerIds: [UUID!]!): Workspace!
   }
 `);
 
@@ -105,10 +107,10 @@ interface SetAgentToolEnabledArgs extends SetAgentServerEnabledArgs {
   tool: string;
 }
 
-/** What `setWorkspaceWorker` is given. */
-interface SetWorkspaceWorkerArgs {
+/** What `setWorkspaceWorkers` is given. */
+interface SetWorkspaceWorkersArgs {
   workspaceId: string;
-  workerId?: string | null;
+  workerIds: string[];
 }
 
 /** What `createWorkspaceKey` is given. */
@@ -146,27 +148,34 @@ async function requireAgentAndServer(
 }
 
 /**
- * Reads the worker a workspace is set to run on, as `workspaces.worker_id` stores it.
+ * Replaces the workers a workspace is pinned to.
  *
  * @param tx - The change's transaction.
- * @param workerId - The worker asked for, or null for `local`.
- * @returns The worker's id, or null for `local`, which is stored as none.
+ * @param workspaceId - The workspace.
+ * @param workerIds - Its workers, in its order, each once.
  * @throws NOT_FOUND for a worker that doesn't exist.
  */
-async function storedWorkerId(tx: Transaction, workerId: string | null): Promise<string | null> {
-  if (workerId === null) {
-    return null;
+async function pinWorkers(tx: Transaction, workspaceId: string, workerIds: readonly string[]): Promise<void> {
+  if (workerIds.length > 0) {
+    const found = await tx
+      .select({ id: workers.id })
+      .from(workers)
+      .where(inArray(workers.id, [...workerIds]));
+    if (found.length !== workerIds.length) {
+      throw notFound('Worker not found.');
+    }
   }
-  const [worker] = await tx.select({ name: workers.name }).from(workers).where(eq(workers.id, workerId));
-  if (worker === undefined) {
-    throw notFound('Worker not found.');
+  await tx.delete(workspaceWorkers).where(eq(workspaceWorkers.workspaceId, workspaceId));
+  if (workerIds.length > 0) {
+    await tx
+      .insert(workspaceWorkers)
+      .values(workerIds.map((workerId, position) => ({ workspaceId, workerId, position })));
   }
-  return worker.name === LOCAL_WORKER_NAME ? null : workerId;
 }
 
 /**
  * Adds the workspace fields CRUD can't express: making and revoking keys, turning a workspace's servers, or single
- * tools of them, off for one of its agents, copying a workspace into a new one, and setting its worker. A workspace's
+ * tools of them, off for one of its agents, copying a workspace into a new one, and pinning it to workers. A workspace's
  * servers are the host's: these fields read them from its view, and never add or remove one.
  *
  * @param schema - Schema to extend.
@@ -268,7 +277,7 @@ export function applyWorkspacesExtension(
     const values = parseOrThrow(newWorkspaceInput, { ...args, description: args.description ?? '' });
     const copy = await ctx.db.transaction(async (tx) => {
       const [source] = await tx
-        .select({ id: workspaces.id, workerId: workspaces.workerId })
+        .select({ id: workspaces.id })
         .from(workspaces)
         .where(eq(workspaces.id, args.fromWorkspaceId));
       if (source === undefined) {
@@ -278,14 +287,21 @@ export function applyWorkspacesExtension(
       if (taken !== undefined) {
         throw badInput('A workspace with that slug already exists.');
       }
-      // The worker is placement, not a secret: the copy's runs go where the original's do.
-      const [created] = await tx
-        .insert(workspaces)
-        .values({ ...values, workerId: source.workerId })
-        .returning();
+      const [created] = await tx.insert(workspaces).values(values).returning();
       if (created === undefined) {
         throw new Error('The workspace insert returned no row.');
       }
+      // The workers are placement, not a secret: the copy's runs go where the original's do.
+      const pins = await tx
+        .select({ workerId: workspaceWorkers.workerId })
+        .from(workspaceWorkers)
+        .where(eq(workspaceWorkers.workspaceId, source.id))
+        .orderBy(asc(workspaceWorkers.position));
+      await pinWorkers(
+        tx,
+        created.id,
+        pins.map((pin) => pin.workerId),
+      );
       const entries = await tx
         .select({ id: workspaceAgents.id, agentId: workspaceAgents.agentId })
         .from(workspaceAgents)
@@ -354,21 +370,22 @@ export function applyWorkspacesExtension(
     return copy.created;
   };
 
-  mutations.setWorkspaceWorker.resolve = async (_parent: unknown, args: SetWorkspaceWorkerArgs, ctx: AgentContext) => {
+  mutations.setWorkspaceWorkers.resolve = async (
+    _parent: unknown,
+    args: SetWorkspaceWorkersArgs,
+    ctx: AgentContext,
+  ) => {
     requireUser(ctx.caller);
+    const workerIds = [...new Set(args.workerIds)];
     const workspace = await ctx.db.transaction(async (tx) => {
-      const workerId = await storedWorkerId(tx, args.workerId ?? null);
-      const [updated] = await tx
-        .update(workspaces)
-        .set({ workerId })
-        .where(eq(workspaces.id, args.workspaceId))
-        .returning();
-      if (updated === undefined) {
+      const [found] = await tx.select().from(workspaces).where(eq(workspaces.id, args.workspaceId));
+      if (found === undefined) {
         throw notFound('Workspace not found.');
       }
-      return updated;
+      await pinWorkers(tx, found.id, workerIds);
+      return found;
     });
-    // Before answering, so the workspace's next run goes to the worker set.
+    // Before answering, so the workspace's next run is placed by them.
     await ctx.snapshot.rebuild();
     return workspace;
   };

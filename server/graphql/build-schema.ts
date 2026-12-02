@@ -30,6 +30,8 @@ const WRITES_RESERVED = new Set<string>([
   'conversations',
   'workspaceAgentDisabledServers',
   'workspaceAgentDisabledTools',
+  'workspaceWorkers',
+  'workerProviders',
 ]);
 
 /** Tables whose rows are created and changed only by hand-written mutations: an agent, by `createAgent` and its revisions. */
@@ -66,8 +68,11 @@ function withMutationRoot(schema: GraphQLSchema): GraphQLSchema {
 export interface AgentRouterSchemaDeps {
   /** The database the resolvers query: the host's Postgres, with this package's migrations applied. */
   db: DB;
-  /** The host's view, for the servers a workspace has, and its lifecycle port, told of deletes and copies. */
-  ports: Pick<AgentRouterPorts, 'readHostView' | 'lifecycle'>;
+  /**
+   * The host's view, for the servers a workspace has; its lifecycle port, told of deletes and copies; and its models,
+   * whose providers' listings fill the catalog of models workers offer.
+   */
+  ports: Pick<AgentRouterPorts, 'readHostView' | 'lifecycle'> & Partial<Pick<AgentRouterPorts, 'models'>>;
 }
 
 /**
@@ -120,9 +125,7 @@ export function buildAgentRouterSchema({ db, ports }: AgentRouterSchemaDeps): Gr
   });
 
   const extended = applyRunsExtension(
-    applyAgentsExtension(
-      applyWorkspacesExtension(applyWorkersExtension(withMutationRoot(generated), ports.lifecycle), ports),
-    ),
+    applyAgentsExtension(applyWorkspacesExtension(applyWorkersExtension(withMutationRoot(generated), ports), ports)),
   );
   return applyPermissions(extended, permissions, {
     // A refusal names the field, so a client can tell which call to stop making.

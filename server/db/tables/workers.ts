@@ -6,8 +6,8 @@ import { boolean, check, index, pgTable, text, uniqueIndex, uuid } from 'drizzle
 export const LOCAL_WORKER_NAME = 'local';
 
 /**
- * Where a workspace's agent loops run: `local`, inside the router, or a worker process on another machine that dials
- * in with its worker key. Only the key's hash is kept: the key itself exists in the answer that made it.
+ * Where agent loops run: `local`, inside the router, or a worker process on another machine that dials in with its
+ * worker key. A run goes to a worker that offers its agent's model. Only the key's hash is kept: the key itself exists in the answer that made it.
  */
 export const workers = pgTable(
   'workers',
@@ -31,10 +31,10 @@ export const workers = pgTable(
     /** The worker's version, when it last dialled in. */
     version: text('version'),
     /**
-     * The model its own loop calls when it picks one itself, as its last hello said. Null for a worker whose loop calls
-     * the router's models, which each run records.
+     * The models its own loop offers, as `<provider>/<model>`, as its last hello said. Empty for a worker on the standard
+     * loop, which offers the models of the providers it is given (`worker_providers`) through the router.
      */
-    model: text('model'),
+    models: text('models').array().notNull().default(sql`'{}'::text[]`),
     /** Whether it takes runs. Off, a run that would go to it is refused, and its workspaces keep it. */
     enabled: boolean('enabled').notNull().default(true),
   },

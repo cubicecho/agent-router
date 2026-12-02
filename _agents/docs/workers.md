@@ -1,6 +1,6 @@
 # Give agents tools with a worker
 
-The standalone host has no MCP servers of its own, so an agent's tools come from a worker: a program on another machine that runs the agent loop and its own MCP servers. This page covers making one, placing a workspace on it, and what happens to runs when it goes away.
+The standalone host has no MCP servers of its own, so an agent's tools come from a worker: a program on another machine that runs the agent loop and its own MCP servers. This page covers making one, where runs go, pinning a workspace to workers, giving a worker providers, and what happens to runs when one goes away.
 
 ## Make a worker
 
@@ -10,11 +10,9 @@ gql() {
     -H "authorization: Bearer $AGENT_ROUTER_ADMIN_TOKEN" -d "$1"; echo
 }
 gql '{"query":"mutation { createWorker(name: \"box\") { secret worker { id } } }"}'
-gql '{"query":"mutation ($w: UUID!, $k: UUID) { setWorkspaceWorker(workspaceId: $w, workerId: $k) { id } }",
-      "variables":{"w":"<workspace id>","k":"<worker id>"}}'
 ```
 
-`secret` is the worker key, shown once. `rotateWorkerKey(id)` replaces it, and the old one stops working at once. A worker can't be deleted while a workspace is on it.
+`secret` is the worker key, shown once. `rotateWorkerKey(id)` replaces it, and the old one stops working at once. A worker can't be deleted while a workspace is pinned to it.
 
 ## Start it
 
@@ -33,37 +31,68 @@ In a container, set `WORKER_HOST` to the machine's name: the container's own hos
 
 From a checkout, `npm run worker` is the same program. The package's own pages cover [its environment](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/01-install.md), [its servers](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/local-servers.md) and [a custom loop](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/custom-loop.md).
 
-## See what it offers
+## Where runs go
+
+Every model reaches agents through a worker, and a run goes to a worker that offers its agent's model:
+
+- **A worker on the standard loop** (`local`, or this program as it ships) offers the models of the providers and pools it is given, and its model calls go through the router. Given none, it offers every one.
+- **A worker running its own loop** offers the models it lists in its hello, as `<provider>/<model>`, and calls them itself. It takes only runs of agents that name one of them. Workers that list the same models share their runs.
+
+Of the workers that offer the model, and are on, online and below their limit, a run goes to the one its conversation last ran on, else to the least busy. A resumed run stays where it ran. When none can take it, it is refused with 503 and a message that says why of each worker.
+
+## Pin a workspace
+
+A workspace with no workers pinned runs on any worker. Pin it to some, in the order to prefer them, when its runs need their machines' repos or servers:
 
 ```bash
-gql '{"query":"{ workers { id name online localServers host version model lastSeenAt } }"}'
+gql '{"query":"mutation ($w: UUID!, $k: [UUID!]!) { setWorkspaceWorkers(workspaceId: $w, workerIds: $k) { id } }",
+      "variables":{"w":"<workspace id>","k":["<worker id>"]}}'
+```
+
+Include `local`'s id to let its runs run inside the router too. An empty list unpins it. `workspace { workers { position worker { name } } }` reads them.
+
+## Give a worker providers
+
+```bash
+gql '{"query":"mutation ($id: UUID!) { attachProvider(workerId: $id, name: \"gufo\") { providers { name } } }","variables":{"id":"<worker id>"}}'
+```
+
+The name is a provider's or a pool's, as a model id starts. The first one given narrows the worker to it; `detachProvider` takes one back, and taking the last gives it every one again. A worker running its own loop reads none of these.
+
+## See what they offer
+
+```bash
+gql '{"query":"{ workers { id name online localServers host version models enabled providers { name } lastSeenAt } }"}'
+gql '{"query":"{ offeredModels { ref contextLength available workers { name } } }"}'
 ```
 
 Select `id` whenever you select `online` or `localServers`. `local` is the built-in worker inside the router: always online, with no servers.
 
-`model` is set only for a worker that runs its own agent loop, with a provider and model set inside it: what its hello said. Such a worker never calls the model in the agent's document. A run's own `model` says what it called.
+`models` is what a worker running its own loop listed in its last hello; empty on the standard loop. `offeredModels` is the catalog an agent picks its model from: each model, the workers that offer it, and whether one of them can take a run now. A provider's models are listed when the host can list them. A run's own `model` says what it called.
 
 Every agent of the workspace reaches all the worker's servers, as `<server>__<tool>`. A request narrows them with `agent_core.servers`.
 
 ## Turn one off
 
-`setWorkerEnabled` turns a worker on or off, `local` included. Off, a run that would go to it is refused, and the
-workspaces on it keep it, so turning it on again restores them. Runs already going carry on. Turn `local` off to make
-sure no agent loop runs inside the router:
+`setWorkerEnabled` turns a worker on or off, `local` included. Off, it takes no new run: the run goes to another worker that offers its model, or is refused. Its pins and providers stay. Runs already going carry on. Turn `local` off to make sure no agent loop runs inside the router:
 
 ```bash
 gql '{"query":"mutation ($id: UUID!) { setWorkerEnabled(id: $id, enabled: false) { name enabled } }","variables":{"id":"<local id>"}}'
 ```
 
-`workers { id name enabled }` lists them.
+## When none can take a run, or one goes away
 
-## When it goes away
+A refusal's code is the most hopeful reason among the workers that might have taken it, and the run is not recorded:
+
+| Code | The best of them |
+| --- | --- |
+| 503 `worker_busy` | is running 8 runs, as many as it may |
+| 503 `worker_offline` | is offline |
+| 503 `worker_off` | is turned off |
+| 503 `no_worker` | none offers the agent's model |
 
 | What happens | The run |
 | --- | --- |
-| The worker is offline when a run would start | refused with 503 `worker_offline`, and not recorded |
-| The worker is turned off | refused with 503 `worker_off`, and not recorded |
-| It has 8 runs going | refused with 503 `worker_busy`, and not recorded |
-| Its channel drops, and it dials back within 60 seconds | carries on |
+| Its worker's channel drops, and it dials back within 60 seconds | carries on |
 | It stays away longer | fails, `worker <name> went away` |
 | It restarts | fails at once, `worker <name> restarted, and lost the run` |

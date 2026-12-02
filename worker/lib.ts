@@ -17,5 +17,6 @@ export type {
 } from '../server/runner/assignment.ts';
 export { TOOL_ORIGIN_LOCAL, TOOL_ORIGIN_ROUTER } from '../server/runner/assignment.ts';
 export { executeRun, type LoopRuntime } from '../server/runner/execute.ts';
+export type { OfferedModel } from '../server/runner/protocol.ts';
 export { readWorkerConfig, type WorkerConfig, WorkerConfigError } from './config.ts';
 export { type RunningWorker, startWorker, type WorkerDeps } from './worker.ts';

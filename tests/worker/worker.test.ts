@@ -213,9 +213,14 @@ describe('the worker program', () => {
     expect(worker?.runs.held()).toBe(1);
   });
 
-  it('says the model its own loop calls in its hello, when it is given one', async () => {
-    await start({ deps: { model: 'own/model' } });
-    expect(router.hellos[0]?.model).toBe('own/model');
+  it('says the models its own loop offers in its hello, when it is given some', async () => {
+    await start({ deps: { models: [{ provider: 'own', id: 'model' }] } });
+    expect(router.hellos[0]?.models).toEqual([{ provider: 'own', id: 'model' }]);
+  });
+
+  it('says no models in its hello when it is given none', async () => {
+    await start({ deps: { models: [] } });
+    expect(router.hellos[0]?.models).toBeUndefined();
   });
 
   it('dials in again when the channel drops, keeps its run going, and names it in its hello again', async () => {

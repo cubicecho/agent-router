@@ -38,8 +38,8 @@ WORKER_CONFIG=./worker.json \
 agent-router-worker
 ```
 
-It prints the servers that started, and `connected to` once the router has answered. Place a workspace on it with
-`setWorkspaceWorker`, and that workspace's runs go there.
+It prints the servers that started, and `connected to` once the router has answered. Pin a workspace to it with
+`setWorkspaceWorkers`, and that workspace's runs go there.
 
 ## Documentation
 

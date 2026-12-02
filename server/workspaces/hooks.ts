@@ -1,23 +1,17 @@
-import { badInput, parseOrThrow } from '@cubicecho/server-kit/graphql';
+import { parseOrThrow } from '@cubicecho/server-kit/graphql';
 import type { OnWriteConfig, WriteHookPayload } from '@vantreeseba/drizzle-graphql';
 import { rebuildAfterCommit, tellHost, writtenRows } from '../graphql/write-guards.ts';
 import type { LifecyclePort } from '../ports.ts';
 import { workspaceInput } from './input.ts';
 
-/** What a person is told when a generated write names a workspace's worker. */
-const WORKER_BY_ITS_OWN = "Set a workspace's worker with setWorkspaceWorker.";
-
 /**
- * Validates a workspace write. Its worker is set only by `setWorkspaceWorker`, which stores `local` as none.
+ * Validates a workspace write. Its workers are pinned only by `setWorkspaceWorkers`.
  *
  * @param payload - The write about to run.
- * @throws BAD_USER_INPUT for a row that breaks the input rules or names a worker.
+ * @throws BAD_USER_INPUT for a row that breaks the input rules.
  */
 function checkWorkspace({ args }: WriteHookPayload): void {
   for (const row of writtenRows(args)) {
-    if ('workerId' in row) {
-      throw badInput(WORKER_BY_ITS_OWN);
-    }
     parseOrThrow(workspaceInput, row);
   }
 }

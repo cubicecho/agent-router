@@ -70,11 +70,11 @@ mutation {
 
 ## Expecting tools on the local worker
 
-A workspace with no worker set runs inside the router, where this host has no tools, and no error says so. Make a [worker](workers.md) and place the workspace on it:
+A run that goes to `local` runs inside the router, where this host has no tools, and no error says so. Make a [worker](workers.md) and pin the workspace to it:
 
 ```graphql
 mutation {
-  setWorkspaceWorker(workspaceId: "<workspace id>", workerId: "<worker id>") { id }
+  setWorkspaceWorkers(workspaceId: "<workspace id>", workerIds: ["<worker id>"]) { id }
 }
 ```
 

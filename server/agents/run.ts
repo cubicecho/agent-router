@@ -16,13 +16,13 @@ import {
 } from '@cubicecho/agent-core';
 import type { ResolvedAgent } from '@cubicecho/agent-core/spec';
 import type { CallToolResult, ElicitRequest, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
-import { and, arrayOverlaps, eq, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, desc, eq, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
 import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
 import { nameSchema } from '../core/names.ts';
-import { MS_PER_DAY, MS_PER_HOUR, MS_PER_MINUTE } from '../core/wire.ts';
+import { MODELS_BASE_URL, MS_PER_DAY, MS_PER_HOUR, MS_PER_MINUTE } from '../core/wire.ts';
 import type { DB } from '../db/client.ts';
 import { violatedUniqueIndex } from '../db/errors.ts';
 import type { SnapshotAgent, SnapshotHost, SnapshotWorkspace } from '../db/snapshot.ts';
@@ -49,6 +49,7 @@ import {
 import type { ToolElicit, ToolServices } from '../tools/api.ts';
 import { isToolError, toolResultContent, toolResultText } from '../tools/tool-result.ts';
 import { createLocalWorker } from '../workers/local.ts';
+import { placeRun } from '../workers/placement.ts';
 import { createWorkerRegistry } from '../workers/registry.ts';
 import { createRemoteWorkers, type RemoteWorkers } from '../workers/remote.ts';
 import type { RunWorker } from '../workers/worker.ts';
@@ -257,8 +258,8 @@ export interface RunService {
    *
    * @param input - The run.
    * @returns The new run, to execute at once, or the one the key started.
-   * @throws {@link RunConflict} When the conversation has a run going or waiting, or the workspace's worker is offline
-   * or busy. Nothing is recorded then.
+   * @throws {@link RunConflict} When the conversation has a run going or waiting, or no worker that offers the agent's
+   * model can take it. Nothing is recorded then.
    */
   begin(input: RunInput): Promise<StartedRun | RepeatedRun>;
   /**
@@ -359,6 +360,8 @@ interface LiveRun {
   cancel: AbortController;
   /** The request following it now. */
   hearing: Hearing;
+  /** The remote worker it runs on. Null for `local`. */
+  workerId: string | null;
 }
 
 /** A question a run is parked on: its loop is held, with the tool call open, until the app answers. */
@@ -688,8 +691,8 @@ export function createRunService({
   };
 
   /**
-   * Refuses a run whose worker can't take it: one turned off, or a remote worker that is offline or running as many
-   * runs as it may.
+   * Refuses to resume a run whose worker can't take it: one turned off, or a remote worker that is offline or running
+   * as many runs as it may. A resumed run carries on where it ran, so it isn't placed again.
    *
    * @param workerId - The remote worker, or null for `local`, which is never offline or busy.
    * @throws {@link RunConflict} When it is off, offline or busy.
@@ -701,7 +704,7 @@ export function createRunService({
     if (worker?.enabled === false) {
       throw new RunConflict(
         ModelFailure.WorkerOff,
-        `Worker ${worker.name}, where this workspace's runs go, is turned off. Turn it on, or set the workspace's worker to another.`,
+        `Worker ${worker.name}, where this run ran, is turned off. Turn it on to carry the run on.`,
       );
     }
     if (workerId === null) {
@@ -711,7 +714,7 @@ export function createRunService({
     if (workers.registry.isOnline(workerId) === false) {
       throw new RunConflict(
         ModelFailure.WorkerOffline,
-        `Worker ${name}, where this workspace's runs go, is offline. Start it, or try again once it has dialled in.`,
+        `Worker ${name}, where this run ran, is offline. Start it, or try again once it has dialled in.`,
       );
     }
     const { maxRunsAtOnce } = workers.settings;
@@ -1248,7 +1251,7 @@ export function createRunService({
       settle = resolve;
     });
     const hearing = createHearing();
-    live.set(segment.runId, { finished: ending, cancel, hearing });
+    live.set(segment.runId, { finished: ending, cancel, hearing, workerId: segment.workerId });
     return {
       kind: 'started',
       runId: segment.runId,
@@ -1286,14 +1289,54 @@ export function createRunService({
     );
   };
 
+  /**
+   * Picks the worker a new run goes to: one that offers its agent's model, among its workspace's pinned workers when it
+   * has any, preferring the one its conversation last ran on.
+   *
+   * @param input - The run.
+   * @returns The remote worker, or null for `local`.
+   * @throws {@link RunConflict} When no worker can take it, saying why of each.
+   */
+  const place = async ({ workspace, config, conversation }: RunInput): Promise<string | null> => {
+    const known = snapshot.current().workers;
+    const localId = [...known.values()].find((each) => each.name === LOCAL_WORKER_NAME)?.id ?? null;
+    let preferred: string | null = null;
+    if (conversation !== null) {
+      const [last] = await db
+        .select({ workerId: runs.workerId })
+        .from(runs)
+        .where(eq(runs.conversationId, conversation.id))
+        .orderBy(desc(runs.startedAt))
+        .limit(1);
+      preferred = last === undefined ? null : (last.workerId ?? localId);
+    }
+    const callsRouter = config.baseUrl === MODELS_BASE_URL && config.model !== '';
+    const placed = placeRun({
+      model: callsRouter ? config.model : null,
+      workspace,
+      workers: known,
+      isOnline: (workerId) => workers.registry.isOnline(workerId),
+      offered: (workerId) => workers.registry.models(workerId),
+      runsOn: (workerId) =>
+        workerId === localId
+          ? [...live.values()].filter((going) => going.workerId === null).length
+          : workers.runsOn(workerId),
+      maxRunsAtOnce: workers.settings.maxRunsAtOnce,
+      preferred,
+    });
+    if (placed.ok === false) {
+      throw new RunConflict(placed.failure, placed.message);
+    }
+    return placed.worker.id === localId ? null : placed.worker.id;
+  };
+
   const begin = async (input: RunInput): Promise<StartedRun | RepeatedRun> => {
     const { workspace, agent, request, idempotency, conversation } = input;
     const isBusy = conversation !== null && (await busyRun(db, conversation.id)) !== null;
     if (isBusy) {
       await conversationBusy(conversation);
     }
-    const { workerId } = workspace;
-    checkWorker(workerId);
+    const workerId = await place(input);
     const reached = await reachedTools(input, request.appTools, { workerId, servers: request.servers });
     let inserted: RunRow[];
     try {
@@ -1307,7 +1350,7 @@ export function createRunService({
           revisionId: agent.liveRevisionId,
           conversationId: conversation?.id ?? null,
           sessionKey: input.sessionKey,
-          // Null for `local`, as a workspace names it.
+          // Null for `local`.
           workerId,
           input: request.input,
           user: request.user,

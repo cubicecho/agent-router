@@ -1,14 +1,16 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { ROUTER_DEFAULTS, type RouterSettings } from '../core/defaults.ts';
 import type { HostPool, HostProvider, HostServer, HostView } from '../ports.ts';
 import type { DB } from './client.ts';
 import { agentRevisions } from './tables/agent-revisions.ts';
 import { agents } from './tables/agents.ts';
+import { workerProviders } from './tables/worker-providers.ts';
 import { workers } from './tables/workers.ts';
 import { workspaceAgentDisabledServers } from './tables/workspace-agent-disabled-servers.ts';
 import { workspaceAgentDisabledTools } from './tables/workspace-agent-disabled-tools.ts';
 import { workspaceAgents } from './tables/workspace-agents.ts';
 import { workspaceKeys } from './tables/workspace-keys.ts';
+import { workspaceWorkers } from './tables/workspace-workers.ts';
 import { workspaces } from './tables/workspaces.ts';
 
 /** A workspace as the gateways see it. */
@@ -16,8 +18,8 @@ export interface SnapshotWorkspace {
   id: string;
   slug: string;
   name: string;
-  /** The worker its agent loops run on. null for `local`, inside the router. */
-  workerId: string | null;
+  /** The workers its runs are pinned to, in its order. Empty for any worker that offers the agent's model. */
+  workerIds: readonly string[];
 }
 
 /** A worker as the gateways see it. */
@@ -26,6 +28,10 @@ export interface SnapshotWorker {
   name: string;
   /** Whether it takes runs. */
   enabled: boolean;
+  /** The host's providers and pools it is given, by name. Empty gives it every one. */
+  providers: readonly string[];
+  /** The models its own loop offers, as `<provider>/<model>`, as its last hello said. Empty on the standard loop. */
+  models: readonly string[];
 }
 
 /** A worker key as the worker doors see it, found by its hash. */
@@ -129,49 +135,71 @@ export type ReadHostView = () => Promise<HostView>;
  * @returns A new snapshot.
  */
 export async function loadSnapshot(db: DB, readHostView: ReadHostView): Promise<Snapshot> {
-  const [workspaceRows, keyRows, workerRows, agentRows, offerRows, disabledServerRows, disabledToolRows, host] =
-    await Promise.all([
-      db
-        .select({ id: workspaces.id, slug: workspaces.slug, name: workspaces.name, workerId: workspaces.workerId })
-        .from(workspaces),
-      db
-        .select({
-          keyId: workspaceKeys.id,
-          workspaceId: workspaceKeys.workspaceId,
-          hash: workspaceKeys.hash,
-          expiresAt: workspaceKeys.expiresAt,
-        })
-        .from(workspaceKeys),
-      db
-        .select({ id: workers.id, name: workers.name, keyHash: workers.keyHash, enabled: workers.enabled })
-        .from(workers),
-      db
-        .select({
-          id: agents.id,
-          name: agents.name,
-          liveRevisionId: agents.liveRevisionId,
-          document: agentRevisions.document,
-        })
-        .from(agents)
-        .leftJoin(agentRevisions, eq(agentRevisions.id, agents.liveRevisionId)),
-      db
-        .select({ id: workspaceAgents.id, workspaceId: workspaceAgents.workspaceId, agentId: workspaceAgents.agentId })
-        .from(workspaceAgents),
-      db
-        .select({
-          workspaceAgentId: workspaceAgentDisabledServers.workspaceAgentId,
-          serverId: workspaceAgentDisabledServers.serverId,
-        })
-        .from(workspaceAgentDisabledServers),
-      db
-        .select({
-          workspaceAgentId: workspaceAgentDisabledTools.workspaceAgentId,
-          serverId: workspaceAgentDisabledTools.serverId,
-          tool: workspaceAgentDisabledTools.tool,
-        })
-        .from(workspaceAgentDisabledTools),
-      readHostView(),
-    ]);
+  const [
+    workspaceRows,
+    pinRows,
+    keyRows,
+    workerRows,
+    providerRows,
+    agentRows,
+    offerRows,
+    disabledServerRows,
+    disabledToolRows,
+    host,
+  ] = await Promise.all([
+    db.select({ id: workspaces.id, slug: workspaces.slug, name: workspaces.name }).from(workspaces),
+    db
+      .select({ workspaceId: workspaceWorkers.workspaceId, workerId: workspaceWorkers.workerId })
+      .from(workspaceWorkers)
+      .orderBy(asc(workspaceWorkers.position), asc(workspaceWorkers.id)),
+    db
+      .select({
+        keyId: workspaceKeys.id,
+        workspaceId: workspaceKeys.workspaceId,
+        hash: workspaceKeys.hash,
+        expiresAt: workspaceKeys.expiresAt,
+      })
+      .from(workspaceKeys),
+    db
+      .select({
+        id: workers.id,
+        name: workers.name,
+        keyHash: workers.keyHash,
+        enabled: workers.enabled,
+        models: workers.models,
+      })
+      .from(workers),
+    db
+      .select({ workerId: workerProviders.workerId, name: workerProviders.name })
+      .from(workerProviders)
+      .orderBy(asc(workerProviders.name)),
+    db
+      .select({
+        id: agents.id,
+        name: agents.name,
+        liveRevisionId: agents.liveRevisionId,
+        document: agentRevisions.document,
+      })
+      .from(agents)
+      .leftJoin(agentRevisions, eq(agentRevisions.id, agents.liveRevisionId)),
+    db
+      .select({ id: workspaceAgents.id, workspaceId: workspaceAgents.workspaceId, agentId: workspaceAgents.agentId })
+      .from(workspaceAgents),
+    db
+      .select({
+        workspaceAgentId: workspaceAgentDisabledServers.workspaceAgentId,
+        serverId: workspaceAgentDisabledServers.serverId,
+      })
+      .from(workspaceAgentDisabledServers),
+    db
+      .select({
+        workspaceAgentId: workspaceAgentDisabledTools.workspaceAgentId,
+        serverId: workspaceAgentDisabledTools.serverId,
+        tool: workspaceAgentDisabledTools.tool,
+      })
+      .from(workspaceAgentDisabledTools),
+    readHostView(),
+  ]);
   const serverNames = new Map([...host.servers.values()].map((server) => [server.id, server.name]));
   const disabled = new Set(disabledServerRows.map((row) => `${row.workspaceAgentId}/${row.serverId}`));
   /** The names of the servers an agent reaches in a workspace, sorted: the workspace's, less those turned off for it. */
@@ -213,9 +241,19 @@ export async function loadSnapshot(db: DB, readHostView: ReadHostView): Promise<
         return [row.name, agent] as const;
       }),
     ),
-    workspaces: new Map(workspaceRows.map((row) => [row.id, row])),
+    workspaces: new Map(
+      workspaceRows.map((row) => {
+        const workerIds = pinRows.filter((pin) => pin.workspaceId === row.id).map((pin) => pin.workerId);
+        return [row.id, { ...row, workerIds }];
+      }),
+    ),
     keys: new Map(keyRows.map(({ hash, ...key }) => [hash, key])),
-    workers: new Map(workerRows.map(({ id, name, enabled }) => [id, { id, name, enabled }])),
+    workers: new Map(
+      workerRows.map(({ id, name, enabled, models }) => {
+        const providers = providerRows.filter((row) => row.workerId === id).map((row) => row.name);
+        return [id, { id, name, enabled, providers, models }];
+      }),
+    ),
     workerKeys: new Map(
       workerRows.flatMap(({ id, keyHash }) => (keyHash === null ? [] : [[keyHash, { workerId: id }] as const])),
     ),

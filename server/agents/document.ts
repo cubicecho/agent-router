@@ -32,15 +32,21 @@ function isAgentDocument(value: unknown): value is AgentSpec {
  *
  * @param model - A model id from the document.
  * @param where - Where in the document, for the message.
- * @param snapshot - The router's providers and pools.
- * @returns A warning, or null when the id names a provider or pool the router has.
+ * @param snapshot - The router's providers and pools, and the models workers' own loops offer.
+ * @returns A warning, or null when the id names a provider or pool the router has, or a model a worker offers.
  */
 function modelWarning(model: string, where: string, snapshot: Snapshot): string | null {
+  const isOffered = [...snapshot.workers.values()].some((worker) => worker.models.includes(model));
+  if (isOffered) {
+    return null;
+  }
   const split = splitModelId(model);
   if (split === null) {
-    return snapshot.pools.has(model) ? null : `${where}: no pool is named "${model}".`;
+    return snapshot.pools.has(model) ? null : `${where}: no pool is named "${model}", and no worker offers it.`;
   }
-  return snapshot.providers.has(split.providerName) ? null : `${where}: no provider is named "${split.providerName}".`;
+  return snapshot.providers.has(split.providerName)
+    ? null
+    : `${where}: no provider is named "${split.providerName}", and no worker offers "${model}".`;
 }
 
 /**

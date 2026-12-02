@@ -5,6 +5,7 @@ import type { LoopRuntime } from '../server/runner/execute.ts';
 import {
   type ChannelMessage,
   ChannelMessageType,
+  type OfferedModel,
   WORKERS_PATH,
   WorkerDoor,
   type WorkerHello,
@@ -44,10 +45,12 @@ export interface WorkerDeps {
   /** Settings for `workdir`. */
   workdir?: Partial<WorkdirSettings>;
   /**
-   * The model the loop calls, for a `runtime` that calls its model itself rather than through the assignment's `fetch`.
-   * Said in the hello, so the router can show it. Each run's own is what its loop's result says as `model`.
+   * The models the loop offers, for a `runtime` that calls its model itself rather than through the assignment's
+   * `fetch`. Said in the hello: the router then sends this worker only the runs of agents that name one of them, as
+   * `<provider>/<id>`, and the loop runs the one the assignment's agent names. Workers that offer the same models share
+   * a provider name. Each run's exact model is what its loop's result says as `model`.
    */
-  model?: string;
+  models?: readonly OfferedModel[];
 }
 
 /** A worker that is running. */
@@ -75,7 +78,7 @@ export interface RunningWorker {
  */
 export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): Promise<RunningWorker> {
   const { url, key, root, host, servers, hostWarning } = config;
-  const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, git, settings = {}, workdir, model } = deps;
+  const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, git, settings = {}, workdir, models } = deps;
   if (hostWarning !== undefined) {
     console.warn(`[worker] ${hostWarning}`);
   }
@@ -88,7 +91,7 @@ export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): 
       version: workerVersion(),
       servers: local.listing(),
       runs: runs.ids(),
-      ...(model === undefined ? {} : { model }),
+      ...(models === undefined || models.length === 0 ? {} : { models: [...models] }),
     };
     const response = await fetch(`${url}${WORKERS_PATH}${WorkerDoor.Hello}`, {
       method: 'POST',

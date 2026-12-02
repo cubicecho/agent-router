@@ -189,6 +189,10 @@ export class FakeHost {
     fetchFor: (attribution) => (input, init) => this.answerModelCall(attribution, input, init),
     contextLengthOf: async (providerName, model) =>
       providerName === PROVIDER_NAME && model === PROVIDER_MODEL ? PROVIDER_CONTEXT_LENGTH : null,
+    modelsOf: async (providerName) =>
+      this.providers.get(providerName)?.enabled === true && providerName === PROVIDER_NAME
+        ? [{ id: PROVIDER_MODEL, contextLength: PROVIDER_CONTEXT_LENGTH }]
+        : [],
   };
 
   /** The tools port: each server's instance per workspace, a real MCP connection. */

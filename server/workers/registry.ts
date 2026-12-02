@@ -4,6 +4,16 @@ import type { DB } from '../db/client.ts';
 import { workers } from '../db/tables/workers.ts';
 import type { ChannelMessage, LocalServer, WorkerHello } from '../runner/protocol.ts';
 
+/**
+ * Names the models a hello says its worker's own loop offers.
+ *
+ * @param hello - What the worker said.
+ * @returns Each as `<provider>/<model>`, as an agent names it, in the order said, without repeats.
+ */
+export function offeredRefs(hello: WorkerHello): string[] {
+  return [...new Set((hello.models ?? []).map((model) => `${model.provider}/${model.id}`))];
+}
+
 /** The router's end of a worker's channel. */
 export interface WorkerChannel {
   /**
@@ -56,6 +66,13 @@ export interface WorkerRegistry {
    */
   localServers(workerId: string): readonly LocalServer[];
   /**
+   * The models a worker's own loop offers, as its last hello said.
+   *
+   * @param workerId - The worker.
+   * @returns Each as `<provider>/<model>`, or none for a worker on the standard loop, or one offline.
+   */
+  models(workerId: string): readonly string[];
+  /**
    * The machine a worker said it runs on.
    *
    * @param workerId - The worker.
@@ -89,7 +106,7 @@ export interface WorkerRegistry {
 async function recordSeen(
   db: DB,
   workerId: string,
-  fields: { host?: string; version?: string; model?: string | null },
+  fields: { host?: string; version?: string; models?: string[] },
 ): Promise<void> {
   try {
     await db
@@ -134,11 +151,15 @@ export function createWorkerRegistry(db: DB): WorkerRegistry {
     },
     async hello(workerId, hello) {
       hellos.set(workerId, hello);
-      // A worker that no longer says its model has none of its own now.
-      await recordSeen(db, workerId, { host: hello.host, version: hello.version, model: hello.model ?? null });
+      // A worker that no longer says models has none of its own now.
+      await recordSeen(db, workerId, { host: hello.host, version: hello.version, models: offeredRefs(hello) });
     },
     isOnline: (workerId) => channels.has(workerId),
     localServers: (workerId) => (channels.has(workerId) ? (hellos.get(workerId)?.servers ?? []) : []),
+    models: (workerId) => {
+      const hello = channels.has(workerId) ? hellos.get(workerId) : undefined;
+      return hello === undefined ? [] : offeredRefs(hello);
+    },
     host: (workerId) => hellos.get(workerId)?.host ?? null,
     send(workerId, message) {
       const channel = channels.get(workerId);

@@ -61,7 +61,7 @@ The key's `secret` is in that answer and nowhere else. `expiresInDays` gives it 
 
 A document is agent-core's `cubicecho.agent/2` format. Its `id` is the agent's name here, which apps send as `model`. It can't change, and follows the name rule: lowercase letters, digits, `.`, `-` and `_`.
 
-`checkAgent` checks a document without saving it. Errors stop a save. Warnings don't: a model no provider serves saves, and its runs fail.
+`checkAgent` checks a document without saving it. Errors stop a save. Warnings don't: a model no provider serves and no worker offers saves, and its runs fail. Pick the model from `offeredModels`: a model a worker's own loop offers, such as `<provider>/<model>` from its hello, runs only on the workers that offer it (see [workers](workers.md)).
 
 ```bash
 gql '{"query":"query ($d: JSON!) { checkAgent(document: $d) { errors warnings } }",
@@ -85,7 +85,7 @@ gql '{"query":"mutation { promoteRevision(id: \"<revision id>\") { liveRevision 
 
 ## Other writes
 
-Use the singular mutations: `updateWorkspace`, `deleteWorkspace`, `deleteAgent` and `deleteWorkspaceAgent`, each with a `where`. The generated plural and `Many` forms, such as `deleteAgents`, are in the schema and answer `FORBIDDEN`. `copyWorkspace` copies a workspace's agents and worker, and never its keys.
+Use the singular mutations: `updateWorkspace`, `deleteWorkspace`, `deleteAgent` and `deleteWorkspaceAgent`, each with a `where`. The generated plural and `Many` forms, such as `deleteAgents`, are in the schema and answer `FORBIDDEN`. `copyWorkspace` copies a workspace's agents and pinned workers, and never its keys.
 
 ```bash
 gql '{"query":"mutation { updateWorkspace(set: { name: \"My new app\" }, where: { slug: { eq: \"my-app\" } }) { id name } }"}'
