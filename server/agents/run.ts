@@ -698,7 +698,8 @@ export function createRunService({
    * @throws {@link RunConflict} When it is off, offline or busy.
    */
   const checkWorker = (workerId: string | null): void => {
-    const known = snapshot.current().workers;
+    const current = snapshot.current();
+    const known = current.workers;
     const worker =
       workerId === null ? [...known.values()].find((each) => each.name === LOCAL_WORKER_NAME) : known.get(workerId);
     if (worker?.enabled === false) {
@@ -1298,7 +1299,8 @@ export function createRunService({
    * @throws {@link RunConflict} When no worker can take it, saying why of each.
    */
   const place = async ({ workspace, config, conversation }: RunInput): Promise<string | null> => {
-    const known = snapshot.current().workers;
+    const current = snapshot.current();
+    const known = current.workers;
     const localId = [...known.values()].find((each) => each.name === LOCAL_WORKER_NAME)?.id ?? null;
     let preferred: string | null = null;
     if (conversation !== null) {
@@ -1323,6 +1325,7 @@ export function createRunService({
           : workers.runsOn(workerId),
       maxRunsAtOnce: workers.settings.maxRunsAtOnce,
       preferred,
+      hostHas: (name) => current.providers.has(name) || current.pools.has(name),
     });
     if (placed.ok === false) {
       throw new RunConflict(placed.failure, placed.message);

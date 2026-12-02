@@ -16,6 +16,8 @@ function worker(name: string, fields: Partial<SnapshotWorker> = {}): SnapshotWor
 }
 
 const LOCAL = worker(LOCAL_WORKER_NAME);
+/** The host's providers and pools. */
+const hostHas = (name: string) => ['fake', 'other', 'fast'].includes(name);
 const UNPINNED: SnapshotWorkspace = { id: 'w', slug: 'w', name: 'w', workerIds: [] };
 
 /**
@@ -35,27 +37,34 @@ function place(workers: SnapshotWorker[], input: Partial<PlacementInput> = {}) {
     runsOn: () => 0,
     maxRunsAtOnce: 2,
     preferred: null,
+    hostHas,
     ...input,
   });
 }
 
 describe('which models a worker offers', () => {
   it("on the standard loop: every provider's and pool's when given none, else only those given", () => {
-    expect(offersModel(worker('a'), [], 'fake/m1')).toBe(true);
-    expect(offersModel(worker('a'), [], 'fast')).toBe(true);
+    expect(offersModel(worker('a'), [], 'fake/m1', hostHas)).toBe(true);
+    expect(offersModel(worker('a'), [], 'fast', hostHas)).toBe(true);
     const given = worker('a', { providers: ['fake'] });
-    expect(offersModel(given, [], 'fake/m1')).toBe(true);
-    expect(offersModel(given, [], 'other/m1')).toBe(false);
-    expect(offersModel(given, [], 'fast')).toBe(false);
-    expect(offersModel(worker('a', { providers: ['fast'] }), [], 'fast')).toBe(true);
+    expect(offersModel(given, [], 'fake/m1', hostHas)).toBe(true);
+    expect(offersModel(given, [], 'other/m1', hostHas)).toBe(false);
+    expect(offersModel(given, [], 'fast', hostHas)).toBe(false);
+    expect(offersModel(worker('a', { providers: ['fast'] }), [], 'fast', hostHas)).toBe(true);
+  });
+
+  it("on the standard loop: never a model whose provider or pool the host doesn't have", () => {
+    expect(offersModel(worker('a'), [], 'claude/sonnet', hostHas)).toBe(false);
+    expect(offersModel(worker('a'), [], 'slow', hostHas)).toBe(false);
+    expect(offersModel(worker('a', { providers: ['claude'] }), [], 'claude/sonnet', hostHas)).toBe(false);
   });
 
   it('with its own loop: only the models it offers, never a run on its own endpoint', () => {
     const own = worker('a', { providers: ['fake'] });
-    expect(offersModel(own, ['own/big'], 'own/big')).toBe(true);
-    expect(offersModel(own, ['own/big'], 'fake/m1')).toBe(false);
-    expect(offersModel(own, ['own/big'], null)).toBe(false);
-    expect(offersModel(worker('a'), [], null)).toBe(true);
+    expect(offersModel(own, ['own/big'], 'own/big', hostHas)).toBe(true);
+    expect(offersModel(own, ['own/big'], 'fake/m1', hostHas)).toBe(false);
+    expect(offersModel(own, ['own/big'], null, hostHas)).toBe(false);
+    expect(offersModel(worker('a'), [], null, hostHas)).toBe(true);
   });
 });
 
@@ -120,6 +129,15 @@ describe('where a run goes', () => {
       ok: false,
       failure: ModelFailure.WorkerOffline,
       message: `No worker can take a run on model "own/big". Of this workspace's workers, own is offline.`,
+    });
+  });
+
+  it("is refused when no worker offers a model of a provider the host doesn't have", () => {
+    const refused = place([LOCAL, worker('a')], { model: 'claude/sonnet' });
+    expect(refused).toEqual({
+      ok: false,
+      failure: ModelFailure.NoWorker,
+      message: `No worker can take a run on model "claude/sonnet". Of the workers, local doesn't offer it; a doesn't offer it.`,
     });
   });
 
