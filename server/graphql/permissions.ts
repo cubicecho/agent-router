@@ -118,6 +118,7 @@ export const permissions: PermissionsMap = {
     createWorker: isUser,
     rotateWorkerKey: isUser,
     deleteWorker: isUser,
+    setWorkerEnabled: isUser,
     setWorkspaceWorker: isUser,
     promoteRevision: isUser,
     setAgentAutoPromote: isUser,

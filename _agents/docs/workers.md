@@ -41,11 +41,24 @@ Select `id` whenever you select `online` or `localServers`. `local` is the built
 
 Every agent of the workspace reaches all the worker's servers, as `<server>__<tool>`. A request narrows them with `agent_core.servers`.
 
+## Turn one off
+
+`setWorkerEnabled` turns a worker on or off, `local` included. Off, a run that would go to it is refused, and the
+workspaces on it keep it, so turning it on again restores them. Runs already going carry on. Turn `local` off to make
+sure no agent loop runs inside the router:
+
+```bash
+gql '{"query":"mutation ($id: UUID!) { setWorkerEnabled(id: $id, enabled: false) { name enabled } }","variables":{"id":"<local id>"}}'
+```
+
+`workers { id name enabled }` lists them.
+
 ## When it goes away
 
 | What happens | The run |
 | --- | --- |
 | The worker is offline when a run would start | refused with 503 `worker_offline`, and not recorded |
+| The worker is turned off | refused with 503 `worker_off`, and not recorded |
 | It has 8 runs going | refused with 503 `worker_busy`, and not recorded |
 | Its channel drops, and it dials back within 60 seconds | carries on |
 | It stays away longer | fails, `worker <name> went away` |

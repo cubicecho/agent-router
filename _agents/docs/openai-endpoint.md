@@ -121,4 +121,4 @@ OpenAI's envelope, `{ error: { message, type, param, code } }`. Branch on `code`
 | 413 | `request_too_large` | the body is too big |
 | 422 | `idempotency_key_reused` | the key started a run with another body |
 | 500 | `run_failed` | the run failed: the message says why, a provider's error included |
-| 503 | `worker_offline`, `worker_busy` | the workspace's [worker](workers.md) can't take the run. Nothing was recorded, so try again |
+| 503 | `worker_offline`, `worker_off`, `worker_busy` | the workspace's [worker](workers.md) can't take the run. Nothing was recorded, so try again |

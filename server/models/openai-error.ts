@@ -28,6 +28,7 @@ export const ModelFailure = {
   UpstreamFailed: { status: HttpStatus.BadGateway, type: API_ERROR, code: 'upstream_failed' },
   Unavailable: { status: HttpStatus.ServiceUnavailable, type: API_ERROR, code: 'unavailable' },
   WorkerOffline: { status: HttpStatus.ServiceUnavailable, type: API_ERROR, code: 'worker_offline' },
+  WorkerOff: { status: HttpStatus.ServiceUnavailable, type: API_ERROR, code: 'worker_off' },
   WorkerBusy: { status: HttpStatus.ServiceUnavailable, type: API_ERROR, code: 'worker_busy' },
   UpstreamTimeout: { status: HttpStatus.GatewayTimeout, type: API_ERROR, code: 'upstream_timeout' },
 } as const;

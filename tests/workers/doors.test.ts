@@ -343,6 +343,25 @@ describe('the worker doors', () => {
     expect(value).toBe(0);
   });
 
+  it('refuses a run on a worker turned off with 503 worker_off, local included, until it is on again', async () => {
+    const base = await startWithWorkers();
+    await h.db.update(workers).set({ enabled: false }).where(eq(workers.name, 'local'));
+    await h.snapshot.rebuild();
+
+    const refused = await h.complete(base, { model: 'helper', messages: [QUESTION] });
+
+    expect(refused.status).toBe(HttpStatus.ServiceUnavailable);
+    const { error } = await refused.json();
+    expect(error.code).toBe('worker_off');
+    expect(error.message).toContain('Worker local');
+    const [{ value }] = await h.db.select({ value: count() }).from(runs);
+    expect(value).toBe(0);
+
+    await h.db.update(workers).set({ enabled: true }).where(eq(workers.name, 'local'));
+    await h.snapshot.rebuild();
+    expect((await h.complete(base, { model: 'helper', messages: [QUESTION] })).status).toBe(HttpStatus.Ok);
+  });
+
   it('refuses a run past the worker’s runs at once with 503 worker_busy', async () => {
     const worker = await placeOnWorker();
     const base = await startWithWorkers({ maxRunsAtOnce: 1 });

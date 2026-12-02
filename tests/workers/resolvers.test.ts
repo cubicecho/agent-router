@@ -107,6 +107,25 @@ describe('the local worker', () => {
   });
 });
 
+describe('setWorkerEnabled', () => {
+  const SET = 'mutation ($id: UUID!, $on: Boolean!) { setWorkerEnabled(id: $id, enabled: $on) { id name enabled } }';
+
+  it('turns a worker off and on again, local included', async () => {
+    expect(await client.expectOk('{ workers { name enabled } }')).toEqual({
+      workers: [{ name: LOCAL_WORKER_NAME, enabled: true }],
+    });
+    const off = await client.expectOk(SET, { id: localId, on: false });
+    expect(off).toEqual({ setWorkerEnabled: { id: localId, name: LOCAL_WORKER_NAME, enabled: false } });
+    const on = await client.expectOk(SET, { id: localId, on: true });
+    expect(on.setWorkerEnabled.enabled).toBe(true);
+  });
+
+  it('answers NOT_FOUND for a worker that does not exist', async () => {
+    const { code } = await client.expectError(SET, { id: '00000000-0000-4000-8000-000000000000', on: false });
+    expect(code).toBe(ErrorCode.NotFound);
+  });
+});
+
 describe('createWorker', () => {
   it('makes a worker whose key works at once, shown only in that answer', async () => {
     const { createWorker } = await client.expectOk(CREATE, { name: 'gpu-box' });
