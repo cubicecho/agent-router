@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -11,6 +11,10 @@ const DEFAULT_ROOT_FOLDER = 'agent-router-work';
 const HOME_PREFIX = '~/';
 /** A lone `~`: the home folder itself. */
 const HOME = '~';
+/** A file Docker puts at the root of every container it runs. */
+const DOCKER_MARKER = '/.dockerenv';
+/** A container id, short or full, as a container's own host name. */
+const CONTAINER_ID = /^(?:[0-9a-f]{12}|[0-9a-f]{64})$/;
 
 /** A local server the worker starts itself: a command, run as the worker's user. */
 const commandServerSchema = z.strictObject({
@@ -62,6 +66,11 @@ export interface WorkerConfig {
   root: string;
   /** The machine it says it runs on. */
   host: string;
+  /**
+   * Why `host` probably names no machine: `WORKER_HOST` is unset and the worker runs in a container, whose own host
+   * name is its id. `startWorker` logs it. Absent when `host` is fine.
+   */
+  hostWarning?: string;
   /** Its own servers, by name, with each command server's `cwd` made absolute. */
   servers: Record<string, LocalServerConfig>;
 }
@@ -141,6 +150,24 @@ function readServersFile(path: string): Record<string, LocalServerConfig> {
 }
 
 /**
+ * Says why a worker's own host name probably names no machine: inside a container it is the container's id, which
+ * changes each time the container is made again.
+ *
+ * @param name - The host name the worker would report.
+ * @param inContainer - Whether the worker runs in a container.
+ * @returns The warning, or null when the name looks like a machine's.
+ */
+export function containerHostWarning(name: string, inContainer: boolean): string | null {
+  if (inContainer === false && CONTAINER_ID.test(name) === false) {
+    return null;
+  }
+  return (
+    `WORKER_HOST is unset, so this worker tells the router it runs on "${name}", the container's own host name. ` +
+    "Set WORKER_HOST to the machine's name, or give the container one (compose's hostname:)."
+  );
+}
+
+/**
  * Reads the worker's config from its environment, and makes its work root.
  *
  * @param env - The environment, `process.env` at boot.
@@ -161,11 +188,14 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.c
     throw new WorkerConfigError(`WORKER_ROOT is ${root}, which can't be made: ${errorMessage(error)}`);
   }
   const servers = WORKER_CONFIG ? readServersFile(absolutePath(WORKER_CONFIG, cwd)) : {};
+  const host = WORKER_HOST || hostname();
+  const hostWarning = WORKER_HOST ? null : containerHostWarning(host, existsSync(DOCKER_MARKER));
   return {
     url: AGENT_ROUTER_URL.replace(/\/+$/, ''),
     key: AGENT_ROUTER_WORKER_KEY,
     root,
-    host: WORKER_HOST || hostname(),
+    host,
     servers,
+    ...(hostWarning === null ? {} : { hostWarning }),
   };
 }

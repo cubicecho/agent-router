@@ -23,7 +23,7 @@ Once connected it prints `[worker] connected to <url> as <host>`. SIGTERM or SIG
 | `AGENT_ROUTER_WORKER_KEY` | required | The worker key, which starts `aiw_`. |
 | `WORKER_CONFIG` | none | A JSON file of the worker's own servers: [local servers](local-servers.md). |
 | `WORKER_ROOT` | `~/agent-router-work` | The folder checkouts go in. Made when missing. |
-| `WORKER_HOST` | the machine's host name | The name the worker gives the router for its machine. |
+| `WORKER_HOST` | the machine's host name | The name the worker gives the router for its machine. Set it in a container. |
 
 `WORKER_CONFIG` and `WORKER_ROOT` take `~`, `~/...`, an absolute path, or one relative to the current directory. A wrong variable or servers file prints `[worker] <what to fix>` and exits 1.
 
@@ -59,6 +59,13 @@ docker run -d --name agent-router-worker \
   -v agent-router-work:/work \
   ghcr.io/cubicecho/agent-router-worker
 ```
+
+### Name the machine
+
+Inside a container, the host name is the container's id, which names no machine and changes each time the container is
+made again. Set `WORKER_HOST` to the machine's name (`-e WORKER_HOST=gpu-box`), or give the container one (`--hostname
+gpu-box`, or compose's `hostname:`). Without either, the worker starts with `[worker] WORKER_HOST is unset, so this
+worker tells the router it runs on "<id>"…`.
 
 ## As a library
 

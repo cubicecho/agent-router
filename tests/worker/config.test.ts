@@ -2,7 +2,7 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readWorkerConfig, WorkerConfigError } from '../../worker/config.ts';
+import { containerHostWarning, readWorkerConfig, WorkerConfigError } from '../../worker/config.ts';
 
 let folder: string;
 
@@ -40,6 +40,18 @@ describe('the worker config', () => {
       servers: {},
     });
     expect((await stat(config.root)).isDirectory()).toBe(true);
+  });
+
+  it('warns of a host name that is a container id, or any name inside a container', () => {
+    expect(containerHostWarning('0936030bf7d0', false)).toContain('WORKER_HOST is unset');
+    expect(containerHostWarning('a'.repeat(64), false)).toContain('"aaaa');
+    expect(containerHostWarning('worker-box', true)).toContain('compose');
+    expect(containerHostWarning('desk', false)).toBeNull();
+    expect(containerHostWarning('0936030bf7d', false)).toBeNull();
+  });
+
+  it('never warns of a host WORKER_HOST names', () => {
+    expect(readWorkerConfig(env({ WORKER_HOST: '0936030bf7d0' }), folder)).not.toHaveProperty('hostWarning');
   });
 
   it('refuses a missing router address and a key that is not a worker key', () => {
