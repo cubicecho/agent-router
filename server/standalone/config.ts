@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { nameSchema } from '../core/names.ts';
 
 // The standalone host's environment, read once at boot. The package itself reads none of it: this is the host.
 
@@ -8,32 +7,8 @@ const DEFAULT_PORT = 3100;
 /** The highest TCP port. */
 const MAX_PORT = 65_535;
 
-/** One OpenAI-compatible provider the host forwards a run's model calls to. */
-const providerSchema = z.strictObject({
-  /** As an agent's document names its model: `<name>/<model>`. */
-  name: nameSchema("A provider's name"),
-  /** Its OpenAI-compatible base URL, such as `http://ollama.lan:11434/v1`. */
-  baseUrl: z.url('A provider\'s "baseUrl" must be an absolute URL, such as "http://ollama.lan:11434/v1".'),
-  /** Sent to it, and only it, as `Authorization: Bearer`. */
-  apiKey: z.string().min(1).optional(),
-});
-export type ProviderConfig = z.infer<typeof providerSchema>;
-
-/** Reads a JSON list of providers, and refuses two with one name. */
-const providersSchema = z
-  .string()
-  .transform((text, context): unknown => {
-    try {
-      return JSON.parse(text);
-    } catch {
-      context.addIssue({ code: 'custom', message: 'AGENT_ROUTER_PROVIDERS must be a JSON list.' });
-      return z.NEVER;
-    }
-  })
-  .pipe(z.array(providerSchema))
-  .refine((providers) => new Set(providers.map(({ name }) => name)).size === providers.length, {
-    message: 'AGENT_ROUTER_PROVIDERS names one provider twice.',
-  });
+/** Short enough to guess: `AGENT_ROUTER_SECRET_KEY` derives the key the providers' keys are encrypted with. */
+const MIN_SECRET_LENGTH = 16;
 
 /** An env flag: `1` or `true` is on. */
 const flagSchema = z
@@ -46,7 +21,13 @@ const envSchema = z.object({
     .string({ error: 'DATABASE_URL is required: a postgres:// URL. `npm run db:up` starts one on 127.0.0.1:5441.' })
     .refine((value) => /^postgres(ql)?:\/\//.test(value), 'DATABASE_URL must be a postgres:// URL.'),
   PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_PORT),
-  AGENT_ROUTER_PROVIDERS: providersSchema.optional(),
+  AGENT_ROUTER_SECRET_KEY: z
+    .string()
+    .min(
+      MIN_SECRET_LENGTH,
+      `AGENT_ROUTER_SECRET_KEY must be at least ${MIN_SECRET_LENGTH} characters, such as one from \`openssl rand -hex 32\`.`,
+    )
+    .optional(),
   SECURE_LOCAL_NET: flagSchema,
   AGENT_ROUTER_ADMIN_TOKEN: z.string().min(1).optional(),
   NODE_ENV: z.string().optional(),
@@ -56,13 +37,13 @@ const envSchema = z.object({
 export interface StandaloneConfig {
   databaseUrl: string;
   port: number;
-  /** Where an agent's `<provider>/<model>` goes. None means no agent can run. */
-  providers: ProviderConfig[];
+  /** What the providers' keys are encrypted with. Null: no key can be stored, and a provider with one is called with none. */
+  secretKey: string | null;
   /** Every `/graphql` request that presents no key is the admin. Apps still need a workspace key. */
   secureLocalNet: boolean;
   /** A Bearer token that is the admin on `/graphql`. Never logged. */
   adminToken: string | null;
-  /** Whether GraphiQL and introspection are off. */
+  /** Whether GraphiQL is off, and introspection too unless `secureLocalNet` is on. */
   isProduction: boolean;
 }
 
@@ -95,7 +76,7 @@ export function readStandaloneConfig(env: NodeJS.ProcessEnv = process.env): Stan
   return {
     databaseUrl: values.DATABASE_URL,
     port: values.PORT,
-    providers: values.AGENT_ROUTER_PROVIDERS ?? [],
+    secretKey: values.AGENT_ROUTER_SECRET_KEY ?? null,
     secureLocalNet: values.SECURE_LOCAL_NET,
     adminToken: values.AGENT_ROUTER_ADMIN_TOKEN ?? null,
     isProduction: values.NODE_ENV === 'production',

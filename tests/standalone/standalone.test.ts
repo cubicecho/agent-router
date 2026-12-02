@@ -3,8 +3,11 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sql } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createStandaloneApp, type StandaloneApp } from '../../server/standalone/app.ts';
+import { STANDALONE_MIGRATIONS } from '../../server/standalone/tables.ts';
 import { type RunningWorker, startWorker } from '../../worker/worker.ts';
 import { type Reply, sse } from '../fake-host.ts';
 import { closeTestDb, createTestDb, portOf, type TestDb } from '../helpers.ts';
@@ -17,6 +20,8 @@ import { closeTestDb, createTestDb, portOf, type TestDb } from '../helpers.ts';
 const ADMIN_TOKEN = 'test-admin-token';
 /** The fake provider's key, which only the provider may see. */
 const PROVIDER_KEY = 'sk-provider';
+/** What the providers' keys are encrypted with. */
+const SECRET_KEY = 'test-secret-key-0123456789';
 /** The stdio fixture, as the worker's own local server. */
 const FIXTURE = fileURLToPath(new URL('../tools/fixtures/stdio-server.ts', import.meta.url));
 /** The fixture's echo tool, as the model calls it on the worker. */
@@ -151,10 +156,11 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
 
   db = await createTestDb();
+  await migrate(db, STANDALONE_MIGRATIONS);
   standalone = await createStandaloneApp({
     db,
     config: {
-      providers: [{ name: 'fake', baseUrl: `http://127.0.0.1:${portOf(provider)}/v1`, apiKey: PROVIDER_KEY }],
+      secretKey: SECRET_KEY,
       secureLocalNet: false,
       adminToken: ADMIN_TOKEN,
       isProduction: false,
@@ -194,14 +200,50 @@ describe('agent-router on its own', () => {
 
   it('refuses /graphql to a request with no admin token', async () => {
     for (const headers of [{}, { authorization: 'Bearer wrong-token' }] as Record<string, string>[]) {
-      const response = await fetch(`${base}/graphql`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...headers },
-        body: JSON.stringify({ query: '{ agents { id } }' }),
-      });
-      const result = (await response.json()) as { errors?: { extensions?: { code?: string } }[] };
-      expect(result.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
+      for (const query of ['{ agents { id } }', '{ providers { name } }']) {
+        const response = await fetch(`${base}/graphql`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({ query }),
+        });
+        const result = (await response.json()) as { errors?: { extensions?: { code?: string } }[] };
+        expect(result.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
+      }
     }
+  });
+
+  it('sets a provider up through /graphql, keeping its key encrypted and unserved', async () => {
+    const { setProvider } = await asAdmin(
+      'mutation ($baseUrl: String!, $apiKey: String) { setProvider(name: "fake", baseUrl: $baseUrl, apiKey: $apiKey) { name baseUrl apiKeySet } }',
+      { baseUrl: `http://127.0.0.1:${portOf(provider)}/v1`, apiKey: PROVIDER_KEY },
+    );
+    expect(setProvider).toEqual({ name: 'fake', baseUrl: expect.stringContaining('/v1'), apiKeySet: true });
+    const stored = await db?.execute<{ api_key_sealed: string }>(sql`select api_key_sealed from standalone_providers`);
+    const sealed = stored?.rows[0]?.api_key_sealed ?? '';
+    expect(sealed).toMatch(/^v1:/);
+    expect(sealed).not.toContain(PROVIDER_KEY);
+    expect(standalone?.router.snapshot.current().providers.has('fake')).toBe(true);
+  });
+
+  it('refuses a bad provider, and keeps the key when one is left out', async () => {
+    await expect(asAdmin('mutation { setProvider(name: "bad", baseUrl: "not a url") { id } }')).rejects.toThrow(
+      'absolute URL',
+    );
+    const { setProvider } = await asAdmin(
+      'mutation ($baseUrl: String!) { setProvider(name: "fake", baseUrl: $baseUrl) { apiKeySet } }',
+      { baseUrl: `http://127.0.0.1:${portOf(provider)}/v1` },
+    );
+    expect(setProvider.apiKeySet).toBe(true);
+    const { providers } = await asAdmin('{ providers { name } }');
+    expect(providers).toEqual([{ name: 'fake' }]);
+  });
+
+  it('adds and removes a provider, which the snapshot follows', async () => {
+    await asAdmin('mutation { setProvider(name: "spare", baseUrl: "http://127.0.0.1:1/v1", apiKey: "") { id } }');
+    expect(standalone?.router.snapshot.current().providers.has('spare')).toBe(true);
+    const { deleteProvider } = await asAdmin('mutation { deleteProvider(name: "spare") }');
+    expect(deleteProvider).toBe(true);
+    expect(standalone?.router.snapshot.current().providers.has('spare')).toBe(false);
   });
 
   it('sets an agent, a workspace and its key up through /graphql', async () => {

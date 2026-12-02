@@ -28,8 +28,8 @@
     "check:types": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tests/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.standalone.config.ts",
+    "db:migrate": "drizzle-kit migrate && drizzle-kit migrate --config drizzle.standalone.config.ts"
   },
   "dependencies": {
     "@casl/ability": "7.1.3",

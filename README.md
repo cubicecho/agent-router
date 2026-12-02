@@ -26,15 +26,17 @@ git clone https://github.com/cubicecho/agent-router.git && cd agent-router
 npm install
 npm run db:up
 DATABASE_URL=postgres://agents:agents@127.0.0.1:5441/agents \
-AGENT_ROUTER_PROVIDERS='[{"name":"ollama","baseUrl":"http://127.0.0.1:11434/v1"}]' \
 SECURE_LOCAL_NET=1 \
 npm start
 ```
 
-In another terminal, with `curl` and `jq`, make an agent, a workspace that may run it and a key, then ask it something:
+In another terminal, with `curl` and `jq`, add the provider, make an agent, a workspace that may run it and a key, then
+ask it something:
 
 ```bash
 gql() { curl -s localhost:3100/graphql -H 'content-type: application/json' -d "$1"; }
+
+gql '{"query":"mutation { setProvider(name: \"ollama\", baseUrl: \"http://127.0.0.1:11434/v1\") { id } }"}'
 
 AGENT=$(gql '{"query":"mutation ($d: JSON!) { createAgent(document: $d) { id } }",
   "variables":{"d":{"spec":"cubicecho.agent/2","id":"helper","name":"Helper",

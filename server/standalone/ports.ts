@@ -4,6 +4,7 @@ import type { AgentRouterPorts, HostView, PeoplePort, SessionUser } from '../por
 import { Role } from '../ports.ts';
 import type { ToolServices } from '../tools/api.ts';
 import type { StandaloneModels } from './models.ts';
+import type { ProviderStore } from './providers.ts';
 
 // The standalone host's other ports, as small as a host can be: no people but one admin, no router MCP servers, and
 // nothing of its own to clean up when agent-router deletes or copies a row.
@@ -70,14 +71,17 @@ const NO_TOOLS: ToolServices = {
 };
 
 /**
- * Builds the routing view the standalone host hands every snapshot: its providers, and no pools or servers.
+ * Reads the routing view the standalone host hands every snapshot: its stored providers, put in force in the models
+ * area as they are read, and no pools or servers.
  *
  * @param models - The standalone models.
- * @returns The view, the same on every read.
+ * @param store - The stored providers.
+ * @returns The view.
  */
-export function standaloneHostView(models: StandaloneModels): HostView {
+export async function readStandaloneHostView(models: StandaloneModels, store: ProviderStore): Promise<HostView> {
+  models.load(await store.readAll());
   return {
-    providers: models.providers,
+    providers: models.providers(),
     pools: new Map(),
     servers: new Map(),
     workspaceServers: new Map(),
@@ -89,20 +93,21 @@ export function standaloneHostView(models: StandaloneModels): HostView {
  * Builds every port the standalone host hands agent-router.
  *
  * @param models - The standalone models.
+ * @param store - The stored providers, read again on every snapshot rebuild.
  * @param adminToken - The admin token, or null.
  * @param [log] - Where the lifecycle calls are noted.
  * @returns The ports.
  */
 export function createStandalonePorts(
   models: StandaloneModels,
+  store: ProviderStore,
   adminToken: string | null,
   log: (message: string) => void = console.log,
 ): AgentRouterPorts {
-  const view = standaloneHostView(models);
   return {
     models: models.port,
     tools: NO_TOOLS,
-    readHostView: async () => view,
+    readHostView: () => readStandaloneHostView(models, store),
     people: createStandalonePeople(adminToken),
     // Nothing of the host's hangs off agent-router's rows here, so there is nothing to clean up or copy.
     lifecycle: {

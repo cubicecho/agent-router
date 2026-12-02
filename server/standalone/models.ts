@@ -4,7 +4,7 @@ import { MODELS_BASE_URL, MS_PER_MINUTE } from '../core/wire.ts';
 import { splitModelId } from '../models/naming.ts';
 import { ModelFailure, openAiErrorBody } from '../models/openai-error.ts';
 import type { HostProvider, ModelsPort } from '../ports.ts';
-import type { ProviderConfig } from './config.ts';
+import type { ProviderConfig } from './providers.ts';
 
 // The standalone host's models: each run's model call goes to the provider its model id names, under the model's own
 // id there, with that provider's key. No pools, no balancing, no usage records: that is ai-router's models area.
@@ -25,7 +25,10 @@ interface ListedModel {
 /** The standalone models area: the port, and the providers the snapshot checks documents against. */
 export interface StandaloneModels {
   port: ModelsPort;
-  providers: ReadonlyMap<string, HostProvider>;
+  /** The providers in force, as the host's view hands them to the snapshot. */
+  providers: () => ReadonlyMap<string, HostProvider>;
+  /** Puts these providers in force, in place of the ones before: each snapshot rebuild calls it with what is stored. */
+  load: (providers: readonly ProviderConfig[]) => void;
 }
 
 /**
@@ -57,9 +60,9 @@ function contextLengthIn(entry: Record<string, unknown>): number | null {
 }
 
 /**
- * Builds the standalone host's models over its configured providers.
+ * Builds the standalone host's models over its providers.
  *
- * @param providers - The providers, from `AGENT_ROUTER_PROVIDERS`.
+ * @param providers - The providers to start with; `load` replaces them.
  * @param [upstream] - How a provider is reached; tests pass their own.
  * @param [now] - The clock the listing cache is judged by.
  * @returns The models.
@@ -69,7 +72,7 @@ export function createStandaloneModels(
   upstream: typeof globalThis.fetch = globalThis.fetch,
   now: () => number = Date.now,
 ): StandaloneModels {
-  const byName = new Map(providers.map((provider) => [provider.name, provider] as const));
+  let byName = new Map(providers.map((provider) => [provider.name, provider] as const));
   const listings = new Map<string, { at: number; models: Promise<ListedModel[]> }>();
 
   /**
@@ -191,7 +194,12 @@ export function createStandaloneModels(
   };
 
   return {
-    providers: new Map([...byName.keys()].map((name) => [name, { name, enabled: true }] as const)),
+    providers: () => new Map([...byName.keys()].map((name) => [name, { name, enabled: true }] as const)),
+    load: (next) => {
+      byName = new Map(next.map((provider) => [provider.name, provider] as const));
+      // A changed base URL or key lists different models.
+      listings.clear();
+    },
     port: {
       fetchFor: () => answer,
       contextLengthOf: async (providerName, model) => {

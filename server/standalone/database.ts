@@ -6,6 +6,7 @@ import pg from 'pg';
 import { POOL_DEFAULTS } from '../core/defaults.ts';
 import { AGENT_ROUTER_MIGRATIONS, type DB } from '../db/client.ts';
 import { relations } from '../db/relations.ts';
+import { STANDALONE_MIGRATIONS } from './tables.ts';
 
 // The standalone host's Postgres: opened, prepared, claimed and migrated at boot, closed at shutdown.
 
@@ -27,7 +28,7 @@ export interface StandaloneDatabase {
   prepare: () => Promise<void>;
   /** Makes this process the database's only agent-router, or throws. */
   claim: () => Promise<void>;
-  /** Applies agent-router's migrations. */
+  /** Applies agent-router's migrations, then the standalone host's own. */
   migrate: () => Promise<void>;
   /** Closes the pool and releases the claim. */
   close: () => Promise<void>;
@@ -76,6 +77,7 @@ export function openStandaloneDatabase(
     },
     migrate: async () => {
       await migrate(client, AGENT_ROUTER_MIGRATIONS);
+      await migrate(client, STANDALONE_MIGRATIONS);
     },
     close: async () => {
       // The pool first, so the last write is in before another agent-router may claim the database.

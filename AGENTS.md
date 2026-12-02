@@ -7,12 +7,12 @@ with the others', applies its migrations, and hands it models and tools through 
 ## Commands
 
 ```bash
-npm start            # the standalone host: DATABASE_URL, AGENT_ROUTER_PROVIDERS, SECURE_LOCAL_NET (_agents/docs/01-install.md)
+npm start            # the standalone host: DATABASE_URL, AGENT_ROUTER_SECRET_KEY, SECURE_LOCAL_NET (_agents/docs/01-install.md)
 npm run dev          # the same, restarting on a change
 npm run db:up        # a dev Postgres on 127.0.0.1:5441
 npm run check        # codegen, biome (which writes its fixes), tsc, then the docs checks
 npm test             # vitest, on PGlite with the real migrations and the test host (tests/fake-host.ts)
-npm run db:generate  # the next migration after a table change; commit it
+npm run db:generate  # the next migrations after a table change, the package's and the standalone host's; commit them
 npm run worker       # the worker program, from this checkout
 npm run pack:worker  # the worker package's tarball, built in dist-worker/
 npm run llms         # llms.txt from _agents/docs/; gitignored
@@ -39,13 +39,14 @@ The same folders as ai-router's `server/`, so the host can switch to this packag
 | `server/workspaces/` | workspaces' keys, worker, copy and per-agent switches, as GraphQL fields | all of the above |
 | `server/graphql/` | this package's schema: building it, its abilities and permissions, write guards, database errors | everything here |
 | `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
-| `server/standalone/` | the MVP's minimal host: env config, providers as the models port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
+| `server/standalone/` | the MVP's minimal host: env config, its providers table and their `/graphql` fields, providers as the models port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
 | `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
 | `worker/` | the worker program, its local servers and the `workdir` server; its package's `README.md` and `_agents/docs/` | `server/core`, `server/runner`, `server/tools` |
 | `scripts/` | building the worker package | |
 | `tests/` | Vitest, and `worker-consumer/`, which CI runs against the packed worker | |
 | `_agents/` | the plan; `_agents/docs/` is the standalone host's pages | |
 | `drizzle/` | this package's migrations, committed | |
+| `drizzle-standalone/` | the standalone host's own migrations (its providers), applied after the package's, committed | |
 
 ## Two sets of docs
 

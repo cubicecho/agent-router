@@ -39,6 +39,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 # The server isn't compiled: its sources are the build output. Migrations apply at boot.
 COPY server server
 COPY drizzle drizzle
+COPY drizzle-standalone drizzle-standalone
 
 ENV NODE_ENV=production
 ENV PORT=3100

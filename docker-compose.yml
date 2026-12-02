@@ -9,7 +9,7 @@ services:
       postgres: { condition: service_healthy }
     environment:
       DATABASE_URL: postgres://agents:${POSTGRES_PASSWORD:-agents}@postgres:5432/agents
-      AGENT_ROUTER_PROVIDERS: ${AGENT_ROUTER_PROVIDERS:-}
+      AGENT_ROUTER_SECRET_KEY: ${AGENT_ROUTER_SECRET_KEY:-}
       AGENT_ROUTER_ADMIN_TOKEN: ${AGENT_ROUTER_ADMIN_TOKEN:-}
       SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-false}
     ports:

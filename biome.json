@@ -14,6 +14,7 @@
       "!**/dist-worker",
       "!**/__generated__",
       "!**/drizzle",
+      "!**/drizzle-standalone",
       "!package-lock.json",
       "!**/*.md"
     ]

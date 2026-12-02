@@ -7,11 +7,13 @@ agent-router runs on its own as a standalone host: one Node process beside a Pos
 `docker-compose.yml` in the repo runs the image `ghcr.io/cubicecho/agent-router` beside its own Postgres, on port 3100. It reads the variables below from the environment or a `.env` file.
 
 ```bash
-AGENT_ROUTER_PROVIDERS='[{"name":"ollama","baseUrl":"http://ollama.lan:11434/v1"}]' \
 AGENT_ROUTER_ADMIN_TOKEN=choose-a-long-token \
+AGENT_ROUTER_SECRET_KEY=$(openssl rand -hex 32) \
 docker compose up -d --wait
 curl -s localhost:3100/healthz
 ```
+
+Keep the secret key: provider keys stored under one can't be read under another. Then [add a provider](graphql-admin.md#add-a-provider).
 
 ## From a checkout
 
@@ -21,10 +23,11 @@ Node 26 or later. `npm run db:up` starts a development Postgres on 127.0.0.1:544
 npm install
 npm run db:up
 DATABASE_URL=postgres://agents:agents@127.0.0.1:5441/agents \
-AGENT_ROUTER_PROVIDERS='[{"name":"ollama","baseUrl":"http://ollama.lan:11434/v1"}]' \
 SECURE_LOCAL_NET=1 \
 npm start
 ```
+
+Then [add a provider](graphql-admin.md#add-a-provider): until one is set, no agent can run.
 
 At boot it waits up to 60 seconds for Postgres, creates the database when it is missing, and refuses a Postgres older than 18 before it changes anything. Then it takes an advisory lock, waiting up to 15 seconds for an agent-router that holds it to stop, applies its migrations, upgrades stored agents, and marks the runs a stopped router left going as failed. It is ready once `GET /healthz` answers 200.
 
@@ -57,18 +60,18 @@ An empty variable counts as unset.
 | --- | --- | --- |
 | `DATABASE_URL` | required | A `postgres://` URL |
 | `PORT` | `3100` | Where it listens, on every interface |
-| `AGENT_ROUTER_PROVIDERS` | none | A JSON list of OpenAI-compatible providers, each `{ "name", "baseUrl", "apiKey"? }`. The key goes only to its own provider |
-| `SECURE_LOCAL_NET` | off | `1` or `true`: a `/graphql` request that presents no key or token is the admin. Only for a private network |
+| `AGENT_ROUTER_SECRET_KEY` | none | At least 16 characters. Provider keys are encrypted with it. Without it, no provider key can be stored or sent |
+| `SECURE_LOCAL_NET` | off | `1` or `true`: a `/graphql` request that presents no key or token is the admin, and introspection is on even in production. Only for a private network |
 | `AGENT_ROUTER_ADMIN_TOKEN` | none | A token that is the admin on `/graphql`, sent as `Authorization: Bearer` |
-| `NODE_ENV` | none | `production` turns GraphiQL and introspection off. The image sets it |
+| `NODE_ENV` | none | `production` turns GraphiQL off, and introspection too unless `SECURE_LOCAL_NET` is on. The image sets it |
 
-A provider's name holds lowercase letters, digits, `.`, `-` and `_`, and starts with a letter or digit. An agent names its model `<provider>/<model>`, split at the first `/`, so a model's own id may hold more of them.
+Providers are not in the environment: the admin sets them on `/graphql` ([Add a provider](graphql-admin.md#add-a-provider)), and they are stored in the database.
 
 ## Paths
 
 | Path | Credential | What it is |
 | --- | --- | --- |
-| `/graphql` | the admin | [Agents, workspaces, keys, workers and runs](graphql-admin.md) |
+| `/graphql` | the admin | [Providers, agents, workspaces, keys, workers and runs](graphql-admin.md) |
 | `/v1` | a workspace key | [The agents endpoint](openai-endpoint.md), OpenAI-compatible |
 | `/mcp` | a workspace key | [The agents as MCP tools](mcp.md) |
 | `/runs` | a workspace key | [Run records and events](runs.md) |
