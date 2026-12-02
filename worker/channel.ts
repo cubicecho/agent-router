@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { z } from 'zod';
 import { WORKER_DEFAULTS, type WorkerSettings } from '../server/core/defaults.ts';
-import { errorMessage } from '../server/core/errors.ts';
+import { errorMessage } from '../server/core/error-message.ts';
 import { MS_PER_SECOND } from '../server/core/wire.ts';
 import type { RunAssignment } from '../server/runner/assignment.ts';
 import { type ChannelMessage, ChannelMessageType, WORKERS_PATH, WorkerDoor } from '../server/runner/protocol.ts';

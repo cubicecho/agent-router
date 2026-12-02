@@ -1,4 +1,4 @@
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
 import { MODELS_BASE_URL, MS_PER_MINUTE } from '../core/wire.ts';
 import { splitModelId } from '../models/naming.ts';

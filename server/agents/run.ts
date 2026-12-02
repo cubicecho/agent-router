@@ -19,7 +19,7 @@ import type { CallToolResult, ElicitRequest, ElicitResult } from '@modelcontextp
 import { and, arrayOverlaps, eq, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
 import { nameSchema } from '../core/names.ts';
 import { MS_PER_DAY, MS_PER_HOUR, MS_PER_MINUTE } from '../core/wire.ts';

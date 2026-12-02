@@ -1,14 +1,5 @@
-import {
-  type AnyPgColumn,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { id, moment } from '@cubicecho/server-kit/columns';
+import { type AnyPgColumn, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { agents } from './agents.ts';
 import { workspaces } from './workspaces.ts';
 
@@ -19,7 +10,7 @@ import { workspaces } from './workspaces.ts';
 export const agentRevisions = pgTable(
   'agent_revisions',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     agentId: uuid('agent_id')
       .notNull()
       .references(() => agents.id, { onDelete: 'cascade' }),
@@ -46,9 +37,9 @@ export const agentRevisions = pgTable(
     savedByAgentId: uuid('saved_by_agent_id').references((): AnyPgColumn => agents.id, { onDelete: 'set null' }),
     /** The revision the save started from, when it said. Null for an agent's first. */
     basedOnId: uuid('based_on_id').references((): AnyPgColumn => agentRevisions.id, { onDelete: 'set null' }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: moment('created_at').notNull().defaultNow(),
     /** When it last went live. Null for one never promoted; set and not live is retired. */
-    promotedAt: timestamp('promoted_at', { withTimezone: true }),
+    promotedAt: moment('promoted_at'),
   },
   (table) => [
     uniqueIndex('uq_agent_revisions_agent_id_number').on(table.agentId, table.number),

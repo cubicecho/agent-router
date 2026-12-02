@@ -20,7 +20,7 @@ npm run docs:check   # the root's pages, links and README
 npm run docs:check:worker  # the same for the built worker package; run pack:worker first
 ```
 
-Node 26, TypeScript source run as it is, ESM. The worker package is the only thing built, and runs on Node 22.
+Node 26, TypeScript source run as it is, ESM, on Postgres 18 (PGlite 0.5 in tests). What every cubicecho backend shares (errors, operation limits, the logger, health, shutdown, database boot, columns, the schema checks) comes from `@cubicecho/server-kit`, and is not copied here. The worker package is the only thing built, and runs on Node 22.
 
 ## Layout
 
@@ -28,7 +28,7 @@ The same folders as ai-router's `server/`, so the host can switch to this packag
 
 | Folder | Holds | May import |
 | --- | --- | --- |
-| `server/core/` | config, defaults, wire constants, errors, validation, name rules, the settings' rules, this package's admin roles, callers and `AgentContext` | nothing here, except types for `context.ts` |
+| `server/core/` | config, defaults, wire constants, the caught-error reader the worker shares, name rules, the settings' rules, this package's admin roles, callers and `AgentContext` | nothing here, except types for `context.ts` |
 | `server/ports.ts` | what the host hands this package: models, tools, its routing view, people, lifecycle | `core`, `tools/api` |
 | `server/db/` | the tables, their relations, the migration location, the snapshot slice | `core`, `ports` |
 | `server/auth/` | workspace and worker keys, and reading callers | `core`, `db`, `ports` |

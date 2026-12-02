@@ -17,7 +17,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { WorkspaceCaller } from '../core/context.ts';
 import { RUN_DEFAULTS } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import { MS_PER_DAY, RUN_EVENT_META_KEY } from '../core/wire.ts';
 import type { DB } from '../db/client.ts';
 import { type RunRow, RunStatus, runs } from '../db/tables/runs.ts';

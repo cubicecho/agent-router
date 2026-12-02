@@ -1,8 +1,8 @@
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { Actions } from '@vantreeseba/graphql-casl';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN_ROLES, AdminRole } from '../../server/core/admin-roles.ts';
 import { CALLER_RUN, CALLER_WORKSPACE, type RunCaller } from '../../server/core/context.ts';
-import { ErrorCode } from '../../server/core/errors.ts';
 import { agents } from '../../server/db/tables/agents.ts';
 import { runs } from '../../server/db/tables/runs.ts';
 import { workspaceAgents } from '../../server/db/tables/workspace-agents.ts';

@@ -1,3 +1,4 @@
+import { forbidden, unauthenticated } from '@cubicecho/server-kit/graphql';
 import {
   CALLER_USER,
   CALLER_WORKER,
@@ -7,7 +8,6 @@ import {
   type WorkerCaller,
   type WorkspaceCaller,
 } from '../core/context.ts';
-import { forbidden, unauthenticated } from '../core/errors.ts';
 import type { Snapshot } from '../db/snapshot.ts';
 import type { PeoplePort } from '../ports.ts';
 import { findKey, findWorkerKey, isWorkerKey } from './keys.ts';

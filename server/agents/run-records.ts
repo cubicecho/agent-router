@@ -1,12 +1,13 @@
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { and, desc, eq } from 'drizzle-orm';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import { ConflictingKeysError } from '../auth/caller.ts';
 import type { WorkspaceCaller } from '../core/context.ts';
 import { CONVERSATION_DEFAULTS, RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
-import { ErrorCode, errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
-import { HttpStatus } from '../core/wire.ts';
+import { HttpStatus, INTERNAL_ERROR } from '../core/wire.ts';
 import type { DB } from '../db/client.ts';
 import type { SnapshotHost } from '../db/snapshot.ts';
 import { conversations } from '../db/tables/conversations.ts';
@@ -63,7 +64,7 @@ interface AppLocals {
  * @param code - The code.
  * @param error - What the app is told.
  */
-function refuse(response: Response, status: HttpStatus, code: ErrorCode, error: string): void {
+function refuse(response: Response, status: HttpStatus, code: ErrorCode | typeof INTERNAL_ERROR, error: string): void {
   response.status(status).json({ error, code });
 }
 
@@ -266,12 +267,7 @@ export function createRunRecordRoutes({
       response.end();
       return;
     }
-    refuse(
-      response,
-      HttpStatus.InternalServerError,
-      ErrorCode.Internal,
-      'The router failed to answer. Its log says why.',
-    );
+    refuse(response, HttpStatus.InternalServerError, INTERNAL_ERROR, 'The router failed to answer. Its log says why.');
   });
 
   return router;

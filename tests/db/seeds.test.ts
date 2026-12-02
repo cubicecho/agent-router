@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -25,7 +26,9 @@ describe('the migrations', () => {
       const { rows } = await client.query<{ count: number }>(
         `select count(*)::int as count from drizzle.${AGENT_ROUTER_MIGRATIONS.migrationsTable}`,
       );
-      expect(rows[0]?.count).toBe(1);
+      const { migrationsFolder } = AGENT_ROUTER_MIGRATIONS;
+      const migrations = readdirSync(migrationsFolder, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+      expect(rows[0]?.count).toBe(migrations.length);
       expect(path.basename(AGENT_ROUTER_MIGRATIONS.migrationsFolder)).toBe('drizzle');
     } finally {
       await client.close();

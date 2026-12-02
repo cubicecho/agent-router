@@ -1,5 +1,5 @@
+import { badInput } from '@cubicecho/server-kit/graphql';
 import { defaultErrorMapper } from '@vantreeseba/drizzle-graphql';
-import { badInput } from '../core/errors.ts';
 import { violatedUniqueIndex } from '../db/errors.ts';
 
 /** What a caller is told when a write breaks a unique index, by the index's name. */

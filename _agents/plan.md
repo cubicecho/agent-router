@@ -86,8 +86,8 @@ hand-written fields, and its casl permissions. A host merges the finished schema
 - **Fields across packages go away** in the merged schema: `Workspace.serversAggregate`, a revision's, key's or
   worker's `creator` (`createdBy` stays, as a plain id), and filters through a workspace's servers. The host adds them
   back in its links layer (ai-router#75), and its UI queries are rewritten until then.
-- **What the host's handler keeps:** Yoga, the operation's depth, alias and cost limits, and the SSE transport of the
-  subscription. This package caps only its list sizes (`OPERATION_LIMIT_DEFAULTS`).
+- **What the host's handler keeps:** Yoga, the operation's depth, alias and cost limits (server-kit's `useOperationLimits`), and the SSE transport of the
+  subscription. This package caps only its list sizes, at server-kit's `OPERATION_LIMIT_DEFAULTS`.
 
 ## Decisions (2026-11-25)
 
@@ -140,3 +140,5 @@ hand-written fields, and its casl permissions. A host merges the finished schema
 runs it: it mounts the package and supplies its own ports. What it leaves out is ai-router's: accounts and roles,
 pools, balancing, usage, prices, provider health, router MCP servers, installs, secrets, the admin server, the UI and
 rate limiting. Its advisory lock is `agent-router`, not ai-router's, so the two never share a database by accident.
+It holds that lock on a connection of its own, and exits when the connection drops: going on without the lock would let a
+second host claim the database.

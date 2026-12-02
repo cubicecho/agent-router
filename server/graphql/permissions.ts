@@ -1,6 +1,6 @@
+import { forbidden, unauthenticated } from '@cubicecho/server-kit/graphql';
 import { type Action, Actions, accept, deny, type PermissionsMap, type Rule, rule } from '@vantreeseba/graphql-casl';
 import { type AgentContext, CALLER_RUN, CALLER_USER } from '../core/context.ts';
-import { forbidden, unauthenticated } from '../core/errors.ts';
 import { type AgentRouterAbility, abilityFor, FIELD_GRANTS, type FieldGrant, Subject } from './abilities.ts';
 
 // Who may call what in this package's schema. A person may call anything here: nothing in it is an admin's alone. An

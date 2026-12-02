@@ -1,7 +1,7 @@
+import { stopOnSignals } from '@cubicecho/server-kit/http';
 import { upgradeStoredAgents } from './agent-router.ts';
-import { errorMessage } from './core/errors.ts';
-import { MS_PER_SECOND } from './core/wire.ts';
-import { createStandaloneApp, drain } from './standalone/app.ts';
+import { errorMessage } from './core/error-message.ts';
+import { createStandaloneApp } from './standalone/app.ts';
 import { readStandaloneConfig, type StandaloneConfig } from './standalone/config.ts';
 import { openStandaloneDatabase } from './standalone/database.ts';
 
@@ -10,10 +10,6 @@ import { openStandaloneDatabase } from './standalone/database.ts';
 
 /** Every interface. A container's port mapping decides who can reach it. */
 const LISTEN_HOST = '0.0.0.0';
-/** What an orchestrator, or Ctrl-C, sends to ask for a stop. */
-const STOP_SIGNALS: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
-/** The whole stop is held under this: Docker sends SIGKILL ten seconds after SIGTERM. */
-const SHUTDOWN_DEADLINE_SECONDS = 9;
 
 let config: StandaloneConfig;
 try {
@@ -23,10 +19,26 @@ try {
   process.exit(1);
 }
 
-const database = openStandaloneDatabase(config.databaseUrl);
+/**
+ * Stops the process when the database lock is lost.
+ *
+ * @param error - What happened to the lock.
+ * @returns Never.
+ *
+ * @remarks
+ * A clean stop would go on writing while another agent-router may claim the database. Exiting non-zero lets a container
+ * restart and take the lock again, and that boot marks the runs this cuts off as failed.
+ */
+function exitOnLockLost(error: Error): never {
+  console.error(`[db] ${error.message}`);
+  process.exit(1);
+}
+
+const database = openStandaloneDatabase(config.databaseUrl, config.isProduction, exitOnLockLost);
 console.log(`[db] ${database.location}`);
 try {
-  await database.waitUntilUp();
+  // Before anything is changed: a server too old for the migrations is refused.
+  await database.prepare();
   // Before migrating: a second agent-router on the same database stops here, not racing this one.
   await database.claim();
   await database.migrate();
@@ -64,35 +76,9 @@ const server = app.listen(config.port, LISTEN_HOST, () => {
   }
 });
 
-let isStopping = false;
-
-/**
- * Stops cleanly: drain the requests in flight, end the runs still going, release the database.
- *
- * @param signal - What asked for the stop.
- */
-async function stop(signal: NodeJS.Signals): Promise<void> {
-  if (isStopping) {
-    process.exit(1);
-  }
-  isStopping = true;
-  console.log(`[shutdown] ${signal} received. Finishing requests in flight.`);
-  setTimeout(() => {
-    console.error(`[shutdown] Not finished after ${SHUTDOWN_DEADLINE_SECONDS} s. Exiting anyway.`);
-    process.exit(1);
-  }, SHUTDOWN_DEADLINE_SECONDS * MS_PER_SECOND).unref();
-  await drain(server);
-  await router.runs.stop();
-  await database.close();
-  console.log('[shutdown] Stopped.');
-  process.exit(0);
-}
-
-for (const signal of STOP_SIGNALS) {
-  process.on(signal, (received) => {
-    stop(received).catch((error: unknown) => {
-      console.error('[shutdown] Failed while stopping.', error);
-      process.exit(1);
-    });
-  });
-}
+stopOnSignals(server, {
+  after: async () => {
+    await router.runs.stop();
+    await database.close();
+  },
+});

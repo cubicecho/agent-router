@@ -1,10 +1,10 @@
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { stitchSchemas } from '@graphql-tools/stitch';
 import { GraphQLObjectType, GraphQLSchema, GraphQLString, graphql } from 'graphql';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAgentRouter } from '../../server/agent-router.ts';
 import { AdminRole } from '../../server/core/admin-roles.ts';
 import { type AgentContext, CALLER_RUN, type Caller } from '../../server/core/context.ts';
-import { ErrorCode } from '../../server/core/errors.ts';
 import { createSnapshotHost } from '../../server/db/snapshot.ts';
 import { FakeHost } from '../fake-host.ts';
 import { personCaller } from '../graphql-client.ts';

@@ -29,7 +29,28 @@ jobs:
           npx agent-docs check
       - name: Test
         run: npm test
-      # drizzle-kit writes nothing when the tables and the migrations agree. It needs no database.
+
+  # The migrations on a real Postgres, of the major docker-compose.yml deploys. The tests run them on PGlite.
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: npm }
+      - run: npm ci
+      - name: Migrations apply
+        run: npm run db:migrate
+      # drizzle-kit writes nothing when the tables and the migrations agree.
       - name: Migrations match the tables
         run: |
           npm run db:generate

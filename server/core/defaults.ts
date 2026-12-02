@@ -182,22 +182,6 @@ export const CONVERSATION_DEFAULTS: Readonly<ConversationSettings> = Object.free
   maxIdLength: 255,
 });
 
-/**
- * The page sizes of this package's generated GraphQL lists. Depth, alias and cost limits are the host's handler's,
- * since they apply to the merged schema.
- */
-export interface OperationLimitSettings {
-  /** Rows a list returns when the request names no `limit`. */
-  defaultPageSize: number;
-  /** The largest `limit` a request may ask for. Larger is refused, not trimmed. */
-  maxPageSize: number;
-}
-
-export const OPERATION_LIMIT_DEFAULTS: Readonly<OperationLimitSettings> = Object.freeze({
-  defaultPageSize: 50,
-  maxPageSize: 500,
-});
-
 /** Workspaces and their keys, as people write them. */
 export interface WorkspaceSettings {
   /** Longest name, in characters. */
@@ -218,4 +202,14 @@ export const WORKSPACE_DEFAULTS: Readonly<WorkspaceSettings> = Object.freeze({
   maxKeyNameLength: 120,
   maxKeyExpiryDays: 3_650,
   maxToolNameLength: 128,
+});
+
+/** The standalone host's connections to Postgres. Reaching it at boot is server-kit's `DATABASE_DEFAULTS`. */
+export interface PoolSettings {
+  /** How long running queries get at shutdown before they are cancelled. */
+  closeTimeoutSeconds: number;
+}
+
+export const POOL_DEFAULTS: Readonly<PoolSettings> = Object.freeze({
+  closeTimeoutSeconds: 5,
 });

@@ -1,4 +1,4 @@
-import { errorMessage } from '../server/core/errors.ts';
+import { errorMessage } from '../server/core/error-message.ts';
 import { readWorkerConfig } from './config.ts';
 import { startWorker } from './worker.ts';
 

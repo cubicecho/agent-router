@@ -1,4 +1,4 @@
-import { badInput } from '../core/errors.ts';
+import { badInput } from '@cubicecho/server-kit/graphql';
 
 /**
  * Reads the id a hand-written field on a generated type needs from its parent row.

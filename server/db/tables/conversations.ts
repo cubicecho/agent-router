@@ -1,6 +1,7 @@
 import type { AgentLoopOptions } from '@cubicecho/agent-core';
+import { id, moment } from '@cubicecho/server-kit/columns';
 import { sql } from 'drizzle-orm';
-import { index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { index, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { agents } from './agents.ts';
 import { workspaces } from './workspaces.ts';
 
@@ -11,7 +12,7 @@ import { workspaces } from './workspaces.ts';
 export const conversations = pgTable(
   'conversations',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
@@ -24,10 +25,10 @@ export const conversations = pgTable(
     systemText: text('system_text'),
     /** The transcript so far, without the system prompt: every run's messages, tool calls and results included. */
     messages: jsonb('messages').$type<AgentLoopOptions['messages']>().notNull().default(sql`'[]'::jsonb`),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: moment('created_at').notNull().defaultNow(),
+    updatedAt: moment('updated_at').notNull().defaultNow(),
     /** When it is deleted if nothing uses it before then. Moved on by every request and every run's end. */
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    expiresAt: moment('expires_at').notNull(),
   },
   (table) => [
     uniqueIndex('uq_conversations_workspace_id_key').on(table.workspaceId, table.key),

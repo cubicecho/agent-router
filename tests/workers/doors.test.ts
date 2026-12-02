@@ -1,8 +1,8 @@
 import { createRuntime, type RunEvent, type RunEventInput, RunEventKind } from '@cubicecho/agent-core';
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { count, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { WorkerSettings } from '../../server/core/defaults.ts';
-import { ErrorCode } from '../../server/core/errors.ts';
 import { HttpStatus, MODELS_BASE_URL } from '../../server/core/wire.ts';
 import { RunStatus, runs } from '../../server/db/tables/runs.ts';
 import { workers } from '../../server/db/tables/workers.ts';

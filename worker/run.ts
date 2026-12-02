@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { type RunEventInput, type Runtime, stamp } from '@cubicecho/agent-core';
 import { z } from 'zod';
 import { WORKER_DEFAULTS, type WorkerSettings } from '../server/core/defaults.ts';
-import { errorMessage } from '../server/core/errors.ts';
+import { errorMessage } from '../server/core/error-message.ts';
 import { HttpStatus, MODELS_BASE_URL } from '../server/core/wire.ts';
 import type {
   FailedOutcome,

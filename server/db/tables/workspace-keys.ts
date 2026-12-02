@@ -1,4 +1,5 @@
-import { index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { id, moment } from '@cubicecho/server-kit/columns';
+import { index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { workspaces } from './workspaces.ts';
 
 /**
@@ -8,7 +9,7 @@ import { workspaces } from './workspaces.ts';
 export const workspaceKeys = pgTable(
   'workspace_keys',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
@@ -21,8 +22,8 @@ export const workspaceKeys = pgTable(
     /** Who made it, as the host's users table names them: a plain id, with no foreign key. The key stays the workspace's. */
     createdBy: uuid('created_by'),
     /** null for a key that never expires. */
-    expiresAt: timestamp('expires_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: moment('expires_at'),
+    createdAt: moment('created_at').notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex('uq_workspace_keys_hash').on(table.hash),

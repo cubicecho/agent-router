@@ -1,6 +1,6 @@
 import type { WriteHookPayload } from '@vantreeseba/drizzle-graphql';
 import type { AgentContext } from '../core/context.ts';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 
 /** One written row: column values by TS key. */
 export type Row = Record<string, unknown>;

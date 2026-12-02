@@ -1,6 +1,6 @@
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserCaller } from '../../server/core/context.ts';
-import { ErrorCode } from '../../server/core/errors.ts';
 import { createSnapshotHost } from '../../server/db/snapshot.ts';
 import { FakeHost } from '../fake-host.ts';
 import { createClient, personCaller, type TestClient } from '../graphql-client.ts';
