@@ -1,3 +1,20 @@
+# [0.4.0](https://github.com/cubicecho/agent-router/compare/v0.3.0...v0.4.0) (2026-12-02)
+
+### Bug Fixes
+
+* survive a dropped Postgres connection, and stop when the lock's drops ([24d6c82](https://github.com/cubicecho/agent-router/commit/24d6c82dca950e5b78a48e24146f1897836392d9)), closes [#5](https://github.com/cubicecho/agent-router/issues/5)
+
+### Features
+
+* run on Postgres 18, on postgres-js 4, with server-kit's database boot ([3371918](https://github.com/cubicecho/agent-router/commit/33719186f052dbb9a81a90f5d2ac44bbeed912a8))
+
+### BREAKING CHANGES
+
+* Postgres 18 or later is required, and the compose
+  files mount the volume at /var/lib/postgresql. Upgrade a Postgres 17
+  volume before starting this version, as _agents/docs/01-install.md
+  describes.
+
 # [0.3.0](https://github.com/cubicecho/agent-router/compare/v0.2.0...v0.3.0) (2026-11-30)
 
 ### Features
