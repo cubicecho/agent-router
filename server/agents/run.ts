@@ -35,6 +35,7 @@ import {
   RunStatus,
   runs,
 } from '../db/tables/runs.ts';
+import { LOCAL_WORKER_NAME } from '../db/tables/workers.ts';
 import { ModelFailure } from '../models/openai-error.ts';
 import {
   type LoopUsage,
@@ -668,16 +669,26 @@ export function createRunService({
   };
 
   /**
-   * Refuses a run whose worker can't take it: a remote worker that is offline, or running as many runs as it may.
+   * Refuses a run whose worker can't take it: one turned off, or a remote worker that is offline or running as many
+   * runs as it may.
    *
-   * @param workerId - The remote worker, or null for `local`, which always can.
-   * @throws {@link RunConflict} When it is offline or busy.
+   * @param workerId - The remote worker, or null for `local`, which is never offline or busy.
+   * @throws {@link RunConflict} When it is off, offline or busy.
    */
   const checkWorker = (workerId: string | null): void => {
+    const known = snapshot.current().workers;
+    const worker =
+      workerId === null ? [...known.values()].find((each) => each.name === LOCAL_WORKER_NAME) : known.get(workerId);
+    if (worker?.enabled === false) {
+      throw new RunConflict(
+        ModelFailure.WorkerOff,
+        `Worker ${worker.name}, where this workspace's runs go, is turned off. Turn it on, or set the workspace's worker to another.`,
+      );
+    }
     if (workerId === null) {
       return;
     }
-    const name = snapshot.current().workers.get(workerId)?.name ?? workerId;
+    const name = worker?.name ?? workerId;
     if (workers.registry.isOnline(workerId) === false) {
       throw new RunConflict(
         ModelFailure.WorkerOffline,

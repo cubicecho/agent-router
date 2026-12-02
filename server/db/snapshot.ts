@@ -24,6 +24,8 @@ export interface SnapshotWorkspace {
 export interface SnapshotWorker {
   id: string;
   name: string;
+  /** Whether it takes runs. */
+  enabled: boolean;
 }
 
 /** A worker key as the worker doors see it, found by its hash. */
@@ -140,7 +142,9 @@ export async function loadSnapshot(db: DB, readHostView: ReadHostView): Promise<
           expiresAt: workspaceKeys.expiresAt,
         })
         .from(workspaceKeys),
-      db.select({ id: workers.id, name: workers.name, keyHash: workers.keyHash }).from(workers),
+      db
+        .select({ id: workers.id, name: workers.name, keyHash: workers.keyHash, enabled: workers.enabled })
+        .from(workers),
       db
         .select({
           id: agents.id,
@@ -211,7 +215,7 @@ export async function loadSnapshot(db: DB, readHostView: ReadHostView): Promise<
     ),
     workspaces: new Map(workspaceRows.map((row) => [row.id, row])),
     keys: new Map(keyRows.map(({ hash, ...key }) => [hash, key])),
-    workers: new Map(workerRows.map(({ id, name }) => [id, { id, name }])),
+    workers: new Map(workerRows.map(({ id, name, enabled }) => [id, { id, name, enabled }])),
     workerKeys: new Map(
       workerRows.flatMap(({ id, keyHash }) => (keyHash === null ? [] : [[keyHash, { workerId: id }] as const])),
     ),

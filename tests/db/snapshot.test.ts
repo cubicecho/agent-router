@@ -49,7 +49,7 @@ describe('the snapshot', () => {
     const { workerId, secret } = await createWorkerWithKey(db, 'gpu-box');
     const snapshot = await loadSnapshot(db, emptyView);
     expect([...snapshot.workers.values()].map((worker) => worker.name).sort()).toEqual(['gpu-box', LOCAL_WORKER_NAME]);
-    expect(snapshot.workers.get(workerId)).toEqual({ id: workerId, name: 'gpu-box' });
+    expect(snapshot.workers.get(workerId)).toEqual({ id: workerId, name: 'gpu-box', enabled: true });
     expect([...snapshot.workerKeys]).toEqual([[hashKey(secret), { workerId }]]);
   });
 

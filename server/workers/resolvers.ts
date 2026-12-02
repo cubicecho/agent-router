@@ -39,6 +39,11 @@ const WORKERS_SDL = parse(`
     True when there was such a worker.
     """
     deleteWorker(id: UUID!): Boolean!
+    """
+    Turns a worker on or off, local included. Off, a run that would go to it is refused with 503 worker_off, and its
+    workspaces keep it, so turning it back on restores them. Runs already going carry on.
+    """
+    setWorkerEnabled(id: UUID!, enabled: Boolean!): Worker!
   }
 `);
 
@@ -121,6 +126,25 @@ export function applyWorkersExtension(schema: GraphQLSchema, lifecycle: Lifecycl
     // Before answering, so the old key is refused from the next request.
     await ctx.snapshot.rebuild();
     return { worker, secret };
+  };
+
+  mutations.setWorkerEnabled.resolve = async (
+    _parent: unknown,
+    args: { id: string; enabled: boolean },
+    ctx: AgentContext,
+  ) => {
+    requireUser(ctx.caller);
+    const [worker] = await ctx.db
+      .update(workers)
+      .set({ enabled: args.enabled })
+      .where(eq(workers.id, args.id))
+      .returning();
+    if (worker === undefined) {
+      throw notFound('Worker not found.');
+    }
+    // Before answering, so the next run sees it.
+    await ctx.snapshot.rebuild();
+    return worker;
   };
 
   mutations.deleteWorker.resolve = async (_parent: unknown, args: { id: string }, ctx: AgentContext) => {

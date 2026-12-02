@@ -30,6 +30,8 @@ export const workers = pgTable(
     host: text('host'),
     /** The worker's version, when it last dialled in. */
     version: text('version'),
+    /** Whether it takes runs. Off, a run that would go to it is refused, and its workspaces keep it. */
+    enabled: boolean('enabled').notNull().default(true),
   },
   (table) => [
     uniqueIndex('uq_workers_name').on(table.name),
