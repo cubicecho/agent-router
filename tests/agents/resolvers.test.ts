@@ -1,10 +1,19 @@
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserCaller } from '../../server/core/context.ts';
 import { createSnapshotHost } from '../../server/db/snapshot.ts';
+import { workers } from '../../server/db/tables/workers.ts';
 import { FakeHost } from '../fake-host.ts';
 import { createClient, personCaller, type TestClient } from '../graphql-client.ts';
-import { closeTestDb, createTestDb, createWorkspaceWithKey, resetTestDb, type TestDb } from '../helpers.ts';
+import {
+  closeTestDb,
+  createTestDb,
+  createWorkerWithKey,
+  createWorkspaceWithKey,
+  resetTestDb,
+  type TestDb,
+} from '../helpers.ts';
 
 // The agents fields of this package's schema: saving through the document check, revisions, and deleting an agent,
 // which tells the host. Providers, pools and servers are the test host's.
@@ -172,6 +181,24 @@ describe('warnings', () => {
         expect.stringContaining('no pool is named "no-such-pool"'),
       ]),
     );
+  });
+
+  it("leave out a model a worker's own loop offers, which no provider serves", async () => {
+    const worker = await createWorkerWithKey(db, 'own-box');
+    await db
+      .update(workers)
+      .set({ models: ['own/big'] })
+      .where(eq(workers.id, worker.workerId));
+    const { checkAgent } = await asUser.expectOk(CHECK, {
+      document: { spec: 'cubicecho.agent/2', id: 'x', model: { model: 'own/big' } },
+    });
+    expect(checkAgent).toEqual({ errors: [], warnings: [] });
+    const unoffered = await asUser.expectOk(CHECK, {
+      document: { spec: 'cubicecho.agent/2', id: 'x', model: { model: 'own/small' } },
+    });
+    expect(unoffered.checkAgent.warnings).toEqual([
+      'model.model: no provider is named "own", and no worker offers "own/small".',
+    ]);
   });
 
   it('say the router ignores a server list, which a workspace decides instead', async () => {

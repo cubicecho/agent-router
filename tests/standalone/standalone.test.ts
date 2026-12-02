@@ -318,8 +318,8 @@ describe('agent-router on its own', () => {
       const { createWorker } = await asAdmin('mutation { createWorker(name: "box") { secret worker { id } } }');
       const workerId = createWorker.worker.id;
       await asAdmin(
-        'mutation ($workspaceId: UUID!, $workerId: UUID) { setWorkspaceWorker(workspaceId: $workspaceId, workerId: $workerId) { id } }',
-        { workspaceId, workerId },
+        'mutation ($workspaceId: UUID!, $workerIds: [UUID!]!) { setWorkspaceWorkers(workspaceId: $workspaceId, workerIds: $workerIds) { id } }',
+        { workspaceId, workerIds: [workerId] },
       );
       worker = await startWorker(
         {

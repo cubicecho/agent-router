@@ -201,6 +201,10 @@ export function createWorkerRoutes({ snapshot, workers, streams }: WorkerRoutesD
     const { workerId } = response.locals.caller;
     await registry.hello(workerId, parsed.data);
     workers.hold(workerId, parsed.data.runs);
+    // The models it offers are in the snapshot, for the catalog and agents' warnings.
+    await snapshot.rebuild().catch((error: unknown) => {
+      console.warn(`[workers] could not rebuild the snapshot after a hello: ${errorMessage(error)}`);
+    });
     response.json({ ok: true });
   });
 

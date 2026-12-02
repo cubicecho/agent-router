@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 import type { WorkerSettings } from '../../server/core/defaults.ts';
 import { HttpStatus, MODELS_BASE_URL } from '../../server/core/wire.ts';
 import { RunStatus, runs } from '../../server/db/tables/runs.ts';
+import { workerProviders } from '../../server/db/tables/worker-providers.ts';
 import { workers } from '../../server/db/tables/workers.ts';
-import { workspaces } from '../../server/db/tables/workspaces.ts';
+import { workspaceWorkers } from '../../server/db/tables/workspace-workers.ts';
 import type { RunAssignment, RunOutcome, RunPorts } from '../../server/runner/assignment.ts';
 import { executeRun } from '../../server/runner/execute.ts';
 import {
@@ -230,14 +231,14 @@ describe('the worker doors', () => {
   const h = useRunHarness();
 
   /**
-   * Makes a worker and puts the harness's workspace on it.
+   * Makes a worker and pins the harness's workspace to it.
    *
    * @param [name] - The worker's name.
    * @returns Its id and key.
    */
   const placeOnWorker = async (name = 'gpu-box'): Promise<{ id: string; secret: string }> => {
     const { workerId, secret } = await createWorkerWithKey(h.db, name);
-    await h.db.update(workspaces).set({ workerId }).where(eq(workspaces.id, h.workspaceId));
+    await h.db.insert(workspaceWorkers).values({ workspaceId: h.workspaceId, workerId, position: 0 });
     await h.snapshot.rebuild();
     return { id: workerId, secret };
   };
@@ -355,13 +356,47 @@ describe('the worker doors', () => {
     expect(refused.status).toBe(HttpStatus.ServiceUnavailable);
     const { error } = await refused.json();
     expect(error.code).toBe('worker_off');
-    expect(error.message).toContain('Worker local');
+    expect(error.message).toContain('local is turned off');
     const [{ value }] = await h.db.select({ value: count() }).from(runs);
     expect(value).toBe(0);
 
     await h.db.update(workers).set({ enabled: true }).where(eq(workers.name, 'local'));
     await h.snapshot.rebuild();
     expect((await h.complete(base, { model: 'helper', messages: [QUESTION] })).status).toBe(HttpStatus.Ok);
+  });
+
+  it("sends an unpinned workspace's run to the worker whose own loop offers its agent's model", async () => {
+    const { workerId, secret } = await createWorkerWithKey(h.db, 'own-box');
+    // `local` is given another provider only, so it doesn't offer the agent's model.
+    const [local] = await h.db.select({ id: workers.id }).from(workers).where(eq(workers.name, 'local'));
+    await h.db.insert(workerProviders).values({ workerId: local?.id ?? '', name: 'other' });
+    await h.snapshot.rebuild();
+    const base = await startWithWorkers();
+
+    const offline = await h.complete(base, { model: 'helper', messages: [QUESTION] });
+    expect(offline.status).toBe(HttpStatus.ServiceUnavailable);
+    const { error } = await offline.json();
+    // It hasn't said what it offers yet, so it may take any: it is refused as offline.
+    expect(error.code).toBe('worker_offline');
+    expect(error.message).toBe(
+      `No worker can take a run on model "fake/m1". Of the workers, local doesn't offer it; own-box is offline.`,
+    );
+
+    const fake = new FakeWorker(base, secret);
+    fake.onAssign = () => {};
+    await fake.dialIn();
+    const hello = {
+      host: HOST,
+      version: '0.0.0-test',
+      servers: [],
+      runs: [],
+      models: [{ provider: 'fake', id: 'm1' }],
+    };
+    expect((await fake.door(WorkerDoor.Hello, hello)).status).toBe(HttpStatus.Ok);
+    inBackground(base, { model: 'helper', messages: [QUESTION] });
+    await fake.heard(ChannelMessageType.Assign);
+    const [row] = await h.db.select({ workerId: runs.workerId }).from(runs);
+    expect(row?.workerId).toBe(workerId);
   });
 
   it('refuses a run past the worker’s runs at once with 503 worker_busy', async () => {
@@ -510,16 +545,22 @@ describe('the worker doors', () => {
     expect(row.error).toBe('finished by the worker');
   });
 
-  it('records the model a worker whose own loop calls its model reports, on the run and in its hello', async () => {
+  it('records the models a worker whose own loop calls its model offers, and the model a run of its used', async () => {
     const worker = await placeOnWorker();
     const base = await startWithWorkers();
     const fake = new FakeWorker(base, worker.secret);
     fake.onAssign = () => {};
     await fake.dialIn([LOCAL], []);
-    const said = { host: HOST, version: '0.0.0-test', servers: [], runs: [], model: 'own/model-a' };
+    // It offers the agent's model, so it takes the agent's runs.
+    const models = [
+      { provider: 'fake', id: 'm1' },
+      { provider: 'own', id: 'model-a' },
+    ];
+    const said = { host: HOST, version: '0.0.0-test', servers: [], runs: [], models };
     expect((await fake.door(WorkerDoor.Hello, said)).status).toBe(HttpStatus.Ok);
     const [seen] = await h.db.select().from(workers).where(eq(workers.id, worker.id));
-    expect(seen?.model).toBe('own/model-a');
+    expect(seen?.models).toEqual(['fake/m1', 'own/model-a']);
+    expect(h.snapshot.current().workers.get(worker.id)?.models).toEqual(['fake/m1', 'own/model-a']);
 
     const answer = h.complete(base, { model: 'helper', messages: [QUESTION] });
     await fake.heard(ChannelMessageType.Assign);
@@ -537,10 +578,10 @@ describe('the worker doors', () => {
     expect(row.model).toBe('own/model-b');
     expect(h.received).toHaveLength(0);
 
-    // A hello that no longer says a model clears it.
-    expect((await fake.door(WorkerDoor.Hello, { ...said, model: undefined })).status).toBe(HttpStatus.Ok);
+    // A hello that no longer says models clears them.
+    expect((await fake.door(WorkerDoor.Hello, { ...said, models: undefined })).status).toBe(HttpStatus.Ok);
     const [after] = await h.db.select().from(workers).where(eq(workers.id, worker.id));
-    expect(after?.model).toBeNull();
+    expect(after?.models).toEqual([]);
   });
 
   it('keeps a run sent on the channel the hello comes on, which the worker may not have read yet', async () => {

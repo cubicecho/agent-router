@@ -32,6 +32,14 @@ export interface ModelsPort {
    * @returns Its window in tokens, or null when the provider is unknown or off, its listing is late, or it states none.
    */
   contextLengthOf(providerName: string, model: string): Promise<number | null>;
+  /**
+   * Lists the models a provider serves, for the catalog of models workers offer. A host without it lists none of its
+   * providers' models there, only its pools.
+   *
+   * @param providerName - The provider, as a model id names it.
+   * @returns Its models, each with the context window it states, or none for a provider unknown or off.
+   */
+  modelsOf?(providerName: string): Promise<{ id: string; contextLength: number | null }[]>;
 }
 
 /** A provider, as an agent's document is checked against it. */

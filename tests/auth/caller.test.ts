@@ -103,7 +103,7 @@ describe('keys', () => {
     const snapshot = await snapshotNow();
     // A snapshot that holds the worker key's hash as a workspace key's too, which no table write can make.
     const keys = new Map(snapshot.keys).set(hashKey(secret), { keyId: 'k', workspaceId: 'w', expiresAt: null });
-    const workspacesById = new Map(snapshot.workspaces).set('w', { id: 'w', slug: 'w', name: 'w', workerId: null });
+    const workspacesById = new Map(snapshot.workspaces).set('w', { id: 'w', slug: 'w', name: 'w', workerIds: [] });
     expect(findKey({ ...snapshot, keys, workspaces: workspacesById }, secret, NOW)).toBeNull();
   });
 

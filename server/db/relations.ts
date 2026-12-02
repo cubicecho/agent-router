@@ -11,11 +11,21 @@ export const relations = defineRelations(schema, (relate) => ({
     agents: relate.many.workspaceAgents(),
     runs: relate.many.runs(),
     conversations: relate.many.conversations(),
-    worker: relate.one.workers({ from: relate.workspaces.workerId, to: relate.workers.id }),
+    // The workers its runs are pinned to, each with its place in the list. None is any worker.
+    workers: relate.many.workspaceWorkers(),
   },
   workers: {
-    workspaces: relate.many.workspaces(),
+    // The workspaces pinned to it.
+    workspaces: relate.many.workspaceWorkers(),
+    providers: relate.many.workerProviders(),
     runs: relate.many.runs(),
+  },
+  workspaceWorkers: {
+    workspace: relate.one.workspaces({ from: relate.workspaceWorkers.workspaceId, to: relate.workspaces.id }),
+    worker: relate.one.workers({ from: relate.workspaceWorkers.workerId, to: relate.workers.id }),
+  },
+  workerProviders: {
+    worker: relate.one.workers({ from: relate.workerProviders.workerId, to: relate.workers.id }),
   },
   workspaceKeys: {
     workspace: relate.one.workspaces({ from: relate.workspaceKeys.workspaceId, to: relate.workspaces.id }),

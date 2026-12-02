@@ -208,6 +208,10 @@ export function createStandaloneModels(
     },
     port: {
       fetchFor: () => answer,
+      modelsOf: async (providerName) => {
+        const provider = byName.get(providerName);
+        return provider === undefined ? [] : listingOf(provider);
+      },
       contextLengthOf: async (providerName, model) => {
         const provider = byName.get(providerName);
         if (provider === undefined) {

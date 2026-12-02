@@ -9,6 +9,7 @@
  * It lives beside the runner, not in `workers/`, because the worker program imports it without the router.
  */
 import { z } from 'zod';
+import { nameSchema } from '../core/names.ts';
 import type { RunAssignment, RunOutcome } from './assignment.ts';
 
 /** Where the worker doors are mounted. */
@@ -96,6 +97,18 @@ export const localServerSchema = z.object({
 export type LocalServer = z.infer<typeof localServerSchema>;
 
 /** What a worker says when its channel opens, and again whenever its servers or tools change. */
+/** A model a worker's own loop offers: run by the worker, not through the router. */
+export const offeredModelSchema = z.object({
+  /**
+   * The provider's name, as a model id starts. Shared by workers that offer the same models, so they take the same
+   * agents' runs: not the worker's own name.
+   */
+  provider: nameSchema("A model's provider"),
+  /** The model's id at that provider. */
+  id: z.string().min(1),
+});
+export type OfferedModel = z.infer<typeof offeredModelSchema>;
+
 export const workerHelloSchema = z.object({
   /** The machine it runs on, as its owner would recognise it. */
   host: z.string().min(1),
@@ -109,10 +122,11 @@ export const workerHelloSchema = z.object({
    */
   runs: z.array(z.string().min(1)).optional(),
   /**
-   * The model its own loop calls, for a worker whose loop picks its model itself rather than calling the router's.
-   * Absent for one that calls the router's, or from a worker older than the field.
+   * The models its own loop offers, for a worker whose loop calls its model itself rather than the router's. A worker
+   * that says some takes only the runs of agents that name one of them. Absent or empty for one on the standard loop,
+   * which takes the runs of agents whose model is a provider's it is given.
    */
-  model: z.string().min(1).optional(),
+  models: z.array(offeredModelSchema).optional(),
 });
 export type WorkerHello = z.infer<typeof workerHelloSchema>;
 
