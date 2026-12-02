@@ -77,6 +77,8 @@ const server = app.listen(config.port, LISTEN_HOST, () => {
 });
 
 stopOnSignals(server, {
+  // At the drain deadline: workers' channels and followed runs never end on their own.
+  cutOff: () => router.endStreams(),
   after: async () => {
     await router.runs.stop();
     await database.close();

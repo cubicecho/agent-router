@@ -30,6 +30,8 @@ At boot it waits up to 60 seconds for Postgres, creates the database when it is 
 
 It holds the lock on a connection of its own for as long as it runs. When that connection drops, as in a Postgres restart, the lock is gone and another agent-router could claim the database, so the host logs `[db] The database lock was lost` and exits with code 1. Run it under something that restarts it, as `docker-compose.yml` does with `restart: unless-stopped`: starting again takes the lock again, and marks the runs that were cut off as failed. Losing any other connection doesn't stop it: only what was running on that connection fails, and the next query opens another.
 
+On SIGTERM or SIGINT it stops taking requests and lets those in flight finish for up to 5 seconds. Then it ends the event streams still open: workers' channels, followed runs and streamed answers. Their clients see the stream end rather than a cut connection, and a worker dials again. A second signal exits at once.
+
 In production (`NODE_ENV=production`) it insists on TLS to a Postgres that is not on a private network, unless `DATABASE_URL` sets its own `sslmode`. A host such as `postgres`, `db.lan` or `10.0.0.5` is private.
 
 ## Upgrading from Postgres 17

@@ -1,13 +1,14 @@
 import { type RunEventInput, RunEventKind } from '@cubicecho/agent-core';
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
+import { toHeaders } from '@cubicecho/server-kit/http';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import { NOT_JSON, TOO_LARGE } from '../agents/routes.ts';
 import { ConflictingKeysError, readWorkerCaller } from '../auth/caller.ts';
 import type { WorkerCaller } from '../core/context.ts';
 import { errorMessage } from '../core/error-message.ts';
-import { headersOf } from '../core/headers.ts';
 import { isRecord } from '../core/is-record.ts';
+import type { OpenStreams } from '../core/open-streams.ts';
 import { HttpStatus, INTERNAL_ERROR, MODELS_BASE_URL } from '../core/wire.ts';
 import type { SnapshotHost } from '../db/snapshot.ts';
 import { SESSION_HEADER } from '../models/affinity.ts';
@@ -45,6 +46,8 @@ export interface WorkerRoutesDeps {
   snapshot: SnapshotHost;
   /** The online workers and the runs on them. */
   workers: RemoteWorkers;
+  /** Where the workers' channels are held, for shutdown to end. A worker dials again when its channel ends. */
+  streams: OpenStreams;
 }
 
 /** A request that got past the key check: which worker it is from. */
@@ -132,14 +135,14 @@ function requestSignal(response: Response, run: RemoteRun): AbortSignal {
  * A run door answers 404 unless the run is executing on the calling worker now. The model door passes on the body and
  * the content type only, never the worker's key.
  */
-export function createWorkerRoutes({ snapshot, workers }: WorkerRoutesDeps): Router {
+export function createWorkerRoutes({ snapshot, workers, streams }: WorkerRoutesDeps): Router {
   const { registry, settings } = workers;
   const router = express.Router();
 
   router.use((request: Request, response: WorkerResponse, next: NextFunction) => {
     let caller: WorkerCaller | null;
     try {
-      caller = readWorkerCaller(snapshot.current(), headersOf(request));
+      caller = readWorkerCaller(snapshot.current(), toHeaders(request.headers));
     } catch (error) {
       if (error instanceof ConflictingKeysError) {
         refuse(response, HttpStatus.BadRequest, ErrorCode.BadUserInput, error.message);
@@ -168,6 +171,7 @@ export function createWorkerRoutes({ snapshot, workers }: WorkerRoutesDeps): Rou
     response.setHeader('cache-control', 'no-cache');
     response.setHeader('x-accel-buffering', 'no');
     response.flushHeaders();
+    streams.add(response);
     const isGone = (): boolean => response.destroyed || response.writableEnded;
     const disconnect = registry.connect(workerId, {
       send: (message) => {

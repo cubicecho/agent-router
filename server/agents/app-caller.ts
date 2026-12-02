@@ -1,7 +1,7 @@
+import { toHeaders } from '@cubicecho/server-kit/http';
 import type { Request } from 'express';
 import { readWorkspaceCaller } from '../auth/caller.ts';
 import type { WorkspaceCaller } from '../core/context.ts';
-import { headersOf } from '../core/headers.ts';
 import type { Snapshot } from '../db/snapshot.ts';
 
 /**
@@ -14,5 +14,5 @@ import type { Snapshot } from '../db/snapshot.ts';
  * @throws {@link ConflictingKeysError} When the request sends two different keys.
  */
 export function appCaller(snapshot: Snapshot, request: Request, now: Date): WorkspaceCaller | null {
-  return readWorkspaceCaller(snapshot, headersOf(request), now);
+  return readWorkspaceCaller(snapshot, toHeaders(request.headers), now);
 }
