@@ -2,6 +2,16 @@
 
 `/graphql` is the admin's API: providers, agents and their revisions, workspaces, which agents each may run, their keys, workers and runs. This page covers signing in, adding a provider, setting an agent up for an app, changing it, the limits on an operation, and the errors.
 
+- [Sign in](#sign-in)
+- [Add a provider](#add-a-provider)
+- [Set an agent up for an app](#set-an-agent-up-for-an-app)
+- [The agent document](#the-agent-document)
+- [Change an agent](#change-an-agent)
+- [Other writes](#other-writes)
+- [Read runs](#read-runs)
+- [Limits](#limits)
+- [Errors](#errors)
+
 ## Sign in
 
 Send `Authorization: Bearer <AGENT_ROUTER_ADMIN_TOKEN>`. With `SECURE_LOCAL_NET=1`, send no credential at all. Workspace keys and worker keys can't use it.
@@ -84,9 +94,11 @@ gql '{"query":"mutation { updateWorkspace(set: { name: \"My new app\" }, where: 
 ## Read runs
 
 ```bash
-gql '{"query":"{ runs(limit: 5, orderBy: { startedAt: { direction: desc, priority: 1 } }) { id agentName status error } }"}'
+gql '{"query":"{ runs(limit: 5, orderBy: { startedAt: { direction: desc, priority: 1 } }) { id agentName model status error } }"}'
 gql '{"query":"mutation { cancelRun(id: \"<run id>\", reason: \"not needed\") { status } }"}'
 ```
+
+A run's `model` is the model it called, as an agent names it (`<provider>/<model>`): what its model calls through the router asked for, or what a worker running its own loop reported. It can differ from the agent's document, and is null for a run that said neither.
 
 `runSessions` groups runs by the session their app named. The subscription `runEvents(runId, afterSeq)` follows one run over server-sent events (`accept: text/event-stream`), ending with its `done` event.
 

@@ -213,6 +213,11 @@ describe('the worker program', () => {
     expect(worker?.runs.held()).toBe(1);
   });
 
+  it('says the model its own loop calls in its hello, when it is given one', async () => {
+    await start({ deps: { model: 'own/model' } });
+    expect(router.hellos[0]?.model).toBe('own/model');
+  });
+
   it('dials in again when the channel drops, keeps its run going, and names it in its hello again', async () => {
     router.replies.push(HANG);
     await start();

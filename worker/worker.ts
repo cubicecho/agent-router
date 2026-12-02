@@ -1,6 +1,7 @@
-import { type Runtime, runAgentLoop } from '@cubicecho/agent-core';
+import { runAgentLoop } from '@cubicecho/agent-core';
 import type { WorkerSettings } from '../server/core/defaults.ts';
 import { errorMessage } from '../server/core/error-message.ts';
+import type { LoopRuntime } from '../server/runner/execute.ts';
 import {
   type ChannelMessage,
   ChannelMessageType,
@@ -29,7 +30,7 @@ export interface WorkerDeps {
    *
    * @defaultValue agent-core's `runAgentLoop`
    */
-  runtime?: Pick<Runtime, 'runAgentLoop'>;
+  runtime?: LoopRuntime;
   /**
    * The environment a command server's allowlist reads from.
    *
@@ -42,6 +43,11 @@ export interface WorkerDeps {
   settings?: Partial<WorkerSettings & WorkerProgramSettings>;
   /** Settings for `workdir`. */
   workdir?: Partial<WorkdirSettings>;
+  /**
+   * The model the loop calls, for a `runtime` that calls its model itself rather than through the assignment's `fetch`.
+   * Said in the hello, so the router can show it. Each run's own is what its loop's result says as `model`.
+   */
+  model?: string;
 }
 
 /** A worker that is running. */
@@ -69,7 +75,7 @@ export interface RunningWorker {
  */
 export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): Promise<RunningWorker> {
   const { url, key, root, host, servers, hostWarning } = config;
-  const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, git, settings = {}, workdir } = deps;
+  const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, git, settings = {}, workdir, model } = deps;
   if (hostWarning !== undefined) {
     console.warn(`[worker] ${hostWarning}`);
   }
@@ -77,7 +83,13 @@ export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): 
 
   const sayHello = async (): Promise<void> => {
     // Its runs, so a router that sent it runs before it restarted ends those it no longer has.
-    const hello: WorkerHello = { host, version: workerVersion(), servers: local.listing(), runs: runs.ids() };
+    const hello: WorkerHello = {
+      host,
+      version: workerVersion(),
+      servers: local.listing(),
+      runs: runs.ids(),
+      ...(model === undefined ? {} : { model }),
+    };
     const response = await fetch(`${url}${WORKERS_PATH}${WorkerDoor.Hello}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },

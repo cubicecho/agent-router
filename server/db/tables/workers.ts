@@ -30,6 +30,11 @@ export const workers = pgTable(
     host: text('host'),
     /** The worker's version, when it last dialled in. */
     version: text('version'),
+    /**
+     * The model its own loop calls when it picks one itself, as its last hello said. Null for a worker whose loop calls
+     * the router's models, which each run records.
+     */
+    model: text('model'),
     /** Whether it takes runs. Off, a run that would go to it is refused, and its workspaces keep it. */
     enabled: boolean('enabled').notNull().default(true),
   },

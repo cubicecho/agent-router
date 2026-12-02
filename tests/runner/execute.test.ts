@@ -8,7 +8,7 @@ import {
   TOOL_ORIGIN_ROUTER,
   type ToolCallOptions,
 } from '../../server/runner/assignment.ts';
-import { executeRun } from '../../server/runner/execute.ts';
+import { executeRun, type LoopRuntime } from '../../server/runner/execute.ts';
 
 /** The router tool, as the model calls it. */
 const ECHO = 'fix_ture__echo';
@@ -160,6 +160,23 @@ describe('executing a run', () => {
       [RunEventKind.ToolResult, 'call_a'],
       [RunEventKind.ToolCall, 'call_b'],
     ]);
+  });
+
+  it('passes on the model a loop that calls its model itself says, and says none for one that does not', async () => {
+    const own = {
+      runAgentLoop: async () => ({
+        messages: [{ role: 'assistant' as const, content: 'done' }],
+        usage: { promptTokens: 1, completionTokens: 1 },
+        loaded: [],
+        turn: { finishReason: 'stop' },
+        model: 'own/model',
+      }),
+    };
+    const outcome = await executeRun(assignment(), fakeRouter([]).ports, own as unknown as LoopRuntime);
+    expect(outcome).toMatchObject({ ok: true, model: 'own/model' });
+
+    const plain = await executeRun(assignment(), fakeRouter(['hi']).ports, createRuntime());
+    expect(plain).not.toHaveProperty('model');
   });
 
   it('answers a failure as a failed outcome, never a rejection', async () => {

@@ -17,6 +17,16 @@ import {
 import { withRouterFetch } from './model-fetch.ts';
 
 /**
+ * The loop an assignment runs on: agent-core's `runAgentLoop`, or one in its place. A loop that calls its model itself,
+ * rather than through the assignment's `fetch`, adds the model's name to its result as `model`, and the run records it.
+ */
+export interface LoopRuntime {
+  runAgentLoop: (
+    options: Parameters<Runtime['runAgentLoop']>[0],
+  ) => Promise<Awaited<ReturnType<Runtime['runAgentLoop']>> & { model?: string }>;
+}
+
+/**
  * What the transcript holds for a handed-back call until the app answers it. A resume replaces it; the model never
  * reads it.
  */
@@ -50,7 +60,7 @@ function targetOf(targets: Readonly<Record<string, ToolTarget>>, name: string): 
 export async function executeRun(
   assignment: RunAssignment,
   ports: RunPorts,
-  runtime: Pick<Runtime, 'runAgentLoop'>,
+  runtime: LoopRuntime,
 ): Promise<RunOutcome> {
   const { runId, config, targets } = assignment;
   const appNames = new Set(assignment.appTools.map((tool) => tool.function.name));
@@ -109,6 +119,7 @@ export async function executeRun(
       loaded: result.loaded,
       finishReason: result.turn.finishReason,
       handedBack,
+      ...(typeof result.model === 'string' && result.model !== '' ? { model: result.model } : {}),
     };
   } catch (error) {
     return { ok: false, error: errorMessage(error), usage: failedRun(error)?.usage };

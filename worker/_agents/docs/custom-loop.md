@@ -44,6 +44,15 @@ The options are agent-core's `AgentLoopOptions`, and the result its `AgentLoopRe
 - **Report through `options.onEvent`,** agent-core's `RunEventInput`s. They are the run's record on the router.
 - **Stop on `options.signal`.** It fires on a cancel and when the worker stops. The run is then finished as failed with the reason, whatever the loop returns.
 - **Return `messages`, `usage`, `loaded` and `turn`.** A throw fails the run with its message.
+- **Say the model, if you call one yourself.** A loop that calls its model through `options.config.fetch` needs do nothing: the router records the model each call asks for. One that calls a model of its own adds `model` to its result, typed by `LoopRuntime`, and the run records that. Pass `startWorker` the same name as `model`, so the worker's hello says it too.
+
+```ts
+import type { LoopRuntime } from '@cubicecho/agent-router-worker';
+
+const runtime: LoopRuntime = {
+  runAgentLoop: async (options) => ({ ...(await callMyOwnModel(options)), model: 'my-provider/my-model' }),
+};
+```
 
 ## Test a loop without a router
 
@@ -110,7 +119,7 @@ Set the endpoint's `baseUrl` to exactly `http://models.ai-router.invalid/v1`, as
 
 ## Other things startWorker takes
 
-`deps` also takes `fetch` for the requests to the router, `baseEnv` for what command servers inherit, `git` for `workdir`, and `settings` and `workdir` to change timeouts and limits. The declarations document each field.
+`deps` also takes `model`, the model a loop of your own calls, which the hello says; `fetch` for the requests to the router, `baseEnv` for what command servers inherit, `git` for `workdir`, and `settings` and `workdir` to change timeouts and limits. The declarations document each field.
 
 ```ts
 import { readWorkerConfig, startWorker } from '@cubicecho/agent-router-worker';
