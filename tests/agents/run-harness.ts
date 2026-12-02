@@ -245,7 +245,7 @@ export class RunHarness {
   async startRouter(
     overrides: Partial<RunSettings> = {},
     workers?: RemoteWorkers,
-  ): Promise<{ base: string; runs: RunService }> {
+  ): Promise<{ base: string; runs: RunService; endStreams: () => void }> {
     const router = await createAgentRouter({
       db: this.db,
       ports: this.host.ports(),
@@ -264,7 +264,7 @@ export class RunHarness {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
     this.started.push({ server, runs: router.runs });
-    return { base: `http://127.0.0.1:${portOf(server)}`, runs: router.runs };
+    return { base: `http://127.0.0.1:${portOf(server)}`, runs: router.runs, endStreams: router.endStreams };
   }
 
   /**

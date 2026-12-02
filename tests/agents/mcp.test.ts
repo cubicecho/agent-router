@@ -1,3 +1,4 @@
+import { checkMcpBudget } from '@cubicecho/server-kit/testing';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {
@@ -277,5 +278,12 @@ describe('/mcp tasks', () => {
       client.request({ method: 'tools/call', params: { ...TASK_CALL, name: 'nobody' } }, CreateTaskResultSchema),
     ).rejects.toThrow('There is no agent named "nobody" for this key.');
     expect(await h.db.select().from(runs)).toEqual([]);
+  });
+});
+
+describe('/mcp listing', () => {
+  checkMcpBudget(async () => {
+    const { base } = await h.startRouter();
+    return (await (await connect(base)).listTools()).tools;
   });
 });

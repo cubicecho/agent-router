@@ -7,6 +7,7 @@ import { createRunService, type RunService } from './agents/run.ts';
 import { createRunRecordRoutes } from './agents/run-records.ts';
 import { upgradeStored } from './agents/upgrade.ts';
 import type { RunSettings, WorkerSettings } from './core/defaults.ts';
+import { createOpenStreams } from './core/open-streams.ts';
 import type { DB } from './db/client.ts';
 import { createSnapshotHost, type SnapshotHost } from './db/snapshot.ts';
 import { buildAgentRouterSchema } from './graphql/build-schema.ts';
@@ -69,6 +70,12 @@ export interface AgentRouter {
    * Its resolvers read an `AgentContext` carrying this snapshot and run service.
    */
   schema: GraphQLSchema;
+  /**
+   * Ends every event stream the routes hold open, cleanly: the workers' channels, followed runs and streamed answers.
+   * A host calls it at its drain deadline, as server-kit's `stopOnSignals` does with `cutOff`, so those connections
+   * end rather than are cut. Streams opened after it end at once.
+   */
+  endStreams: () => void;
 }
 
 /**
@@ -106,15 +113,17 @@ export async function createAgentRouter({
     now,
     ...(runtime === undefined ? {} : { runtime }),
   });
+  const streams = createOpenStreams();
   return {
     snapshot,
     runs,
+    endStreams: () => streams.endAll(),
     schema: buildAgentRouterSchema({ db, ports }),
     routes: {
-      v1: createAgentRoutes({ snapshot, runs, models: ports.models, overrides, now }),
+      v1: createAgentRoutes({ snapshot, runs, models: ports.models, overrides, now, streams }),
       mcp: createAgentMcpRoutes({ db, snapshot, runs, models: ports.models, now }),
-      runs: createRunRecordRoutes({ db, snapshot, runs, overrides, now }),
-      workers: createWorkerRoutes({ snapshot, workers }),
+      runs: createRunRecordRoutes({ db, snapshot, runs, overrides, now, streams }),
+      workers: createWorkerRoutes({ snapshot, workers, streams }),
     },
   };
 }

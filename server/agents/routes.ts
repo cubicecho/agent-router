@@ -6,6 +6,7 @@ import type { WorkspaceCaller } from '../core/context.ts';
 import { RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
 import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
+import type { OpenStreams } from '../core/open-streams.ts';
 import type { Snapshot, SnapshotHost } from '../db/snapshot.ts';
 import type { RunResume } from '../db/tables/runs.ts';
 import { RunStatus } from '../db/tables/runs.ts';
@@ -20,6 +21,7 @@ import {
   PRUNED_TOOLS_HEADER,
   RUN_ID_HEADER,
   reasoningText,
+  type Streaming,
 } from './completion.ts';
 import { agentContextLength } from './context-length.ts';
 import { CONVERSATION_HEADER, readConversationKey } from './conversation.ts';
@@ -65,6 +67,8 @@ export interface AgentRoutesDeps {
   overrides?: Partial<RunSettings>;
   /** The clock keys' expiry is judged by. */
   now?: () => Date;
+  /** Where its event streams are held, for shutdown to end. */
+  streams: OpenStreams;
 }
 
 /** How a run that has no answer for the app is told, by its status. A completed or waiting run has one. */
@@ -207,9 +211,9 @@ function resumedLayers(request: RunRequest, resume: RunResume): RunRequest {
  * @param response - The answer, with `X-Run-Id` set.
  * @param finished - The run.
  * @param delivery - Whether to stream, and with a usage chunk, and the events a non-streamed answer carries.
- * @param heartbeatSeconds - How often a quiet stream is sent a comment.
+ * @param streaming - A stream's heartbeat, and where it is held.
  */
-function answerFinished(response: Response, finished: FinishedRun, delivery: Delivery, heartbeatSeconds: number): void {
+function answerFinished(response: Response, finished: FinishedRun, delivery: Delivery, streaming: Streaming): void {
   const refusal = UNANSWERED[finished.status];
   if (refusal !== undefined) {
     refuse(response, refusal.failure, `${refusal.said}${finished.error === null ? '' : `: ${finished.error}`}`);
@@ -220,7 +224,7 @@ function answerFinished(response: Response, finished: FinishedRun, delivery: Del
     return;
   }
   const meta = { runId: finished.runId, model: finished.agentName, startedAt: finished.startedAt };
-  const stream = openChunkStream(response, meta, delivery.includeUsage, heartbeatSeconds);
+  const stream = openChunkStream(response, meta, delivery.includeUsage, streaming);
   const content = finished.answer?.content ?? '';
   if (content !== '') {
     stream.text(content);
@@ -240,9 +244,10 @@ export function createAgentRoutes({
   models,
   overrides = {},
   now = () => new Date(),
+  streams,
 }: AgentRoutesDeps): Router {
   const settings = { ...RUN_DEFAULTS, ...overrides };
-  const { heartbeatSeconds } = settings;
+  const streaming: Streaming = { heartbeatSeconds: settings.heartbeatSeconds, streams };
   const router = express.Router();
 
   /**
@@ -262,7 +267,7 @@ export function createAgentRoutes({
       );
       return;
     }
-    answerFinished(response, await repeat.finished(), requestedStream(body), heartbeatSeconds);
+    answerFinished(response, await repeat.finished(), requestedStream(body), streaming);
   };
 
   router.use((request: Request, response: Response<unknown, AppLocals>, next: NextFunction) => {
@@ -446,12 +451,12 @@ export function createAgentRoutes({
         response,
         finished,
         { ...delivery, events: delivery.progress ? events : null, warnings },
-        heartbeatSeconds,
+        streaming,
       );
       return;
     }
     const meta = { runId: started.runId, model: agent.name, startedAt: started.startedAt };
-    const stream = openChunkStream(response, meta, delivery.includeUsage, heartbeatSeconds);
+    const stream = openChunkStream(response, meta, delivery.includeUsage, streaming);
     // An app that asked for progress gets the events themselves; any other client gets the work as reasoning.
     const listener = {
       onText: (text: string) => stream.text(text),

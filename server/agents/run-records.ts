@@ -7,6 +7,7 @@ import type { WorkspaceCaller } from '../core/context.ts';
 import { CONVERSATION_DEFAULTS, RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
 import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
+import type { OpenStreams } from '../core/open-streams.ts';
 import { HttpStatus, INTERNAL_ERROR } from '../core/wire.ts';
 import type { DB } from '../db/client.ts';
 import type { SnapshotHost } from '../db/snapshot.ts';
@@ -49,6 +50,8 @@ export interface RunRecordRoutesDeps {
   overrides?: Partial<RunSettings>;
   /** The clock keys' expiry is judged by. */
   now?: () => Date;
+  /** Where its event streams are held, for shutdown to end. */
+  streams: OpenStreams;
 }
 
 /** A request that got past the key check: who it is from. */
@@ -115,6 +118,7 @@ export function createRunRecordRoutes({
   runs: runService,
   overrides = {},
   now = () => new Date(),
+  streams,
 }: RunRecordRoutesDeps): Router {
   const { heartbeatSeconds, bodyLimit } = { ...RUN_DEFAULTS, ...overrides };
   const { bus } = runService;
@@ -217,7 +221,7 @@ export function createRunRecordRoutes({
     }
     const left = new AbortController();
     response.on('close', () => left.abort());
-    const stream = openEventStream(response, heartbeatSeconds);
+    const stream = openEventStream(response, { heartbeatSeconds, streams });
     for await (const event of bus.watch(row.id, { afterSeq, signal: left.signal })) {
       stream.send(event, event.seq);
     }

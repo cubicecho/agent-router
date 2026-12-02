@@ -7,6 +7,7 @@ import {
   withProgress,
 } from '@cubicecho/agent-core';
 import type { Response } from 'express';
+import type { OpenStreams } from '../core/open-streams.ts';
 import { HttpStatus, MS_PER_SECOND } from '../core/wire.ts';
 import type { OpenAiErrorBody } from '../models/openai-error.ts';
 import { AGENT_CORE_FIELD } from './request.ts';
@@ -210,18 +211,28 @@ export interface EventStream {
 }
 
 /**
+/** How an event stream is kept: a comment while it is quiet, and held where shutdown can end it. */
+export interface Streaming {
+  /** How often a quiet stream is sent a comment, so a proxy doesn't close it. */
+  heartbeatSeconds: number;
+  /** Where the stream is held until it closes. */
+  streams: OpenStreams;
+}
+
+/**
  * Opens a server-sent event stream on an answer, with its headers sent at once, and a comment while it is quiet.
  *
  * @param response - The Express answer, with any headers of its own already set.
- * @param heartbeatSeconds - How often a quiet stream is sent a comment, so a proxy doesn't close it.
+ * @param streaming - Its heartbeat, and where it is held.
  * @returns The stream.
  */
-export function openEventStream(response: Response, heartbeatSeconds: number): EventStream {
+export function openEventStream(response: Response, { heartbeatSeconds, streams }: Streaming): EventStream {
   response.status(HttpStatus.Ok);
   response.setHeader('content-type', EVENT_STREAM_TYPE);
   response.setHeader('cache-control', 'no-cache');
   response.setHeader('x-accel-buffering', 'no');
   response.flushHeaders();
+  streams.add(response);
   // A run with an Idempotency-Key outlives its connection, so what it says after the app has gone goes nowhere.
   const isGone = (): boolean => response.destroyed || response.writableEnded;
   const write = (text: string): void => {
@@ -253,16 +264,16 @@ export function openEventStream(response: Response, heartbeatSeconds: number): E
  * @param response - The Express answer. `X-Run-Id` is already set on it.
  * @param meta - The run.
  * @param includeUsage - Whether the stream ends with a usage chunk, as `stream_options.include_usage` asks.
- * @param heartbeatSeconds - How often a quiet stream is sent a comment.
+ * @param streaming - Its heartbeat, and where it is held.
  * @returns The stream.
  */
 export function openChunkStream(
   response: Response,
   meta: CompletionMeta,
   includeUsage: boolean,
-  heartbeatSeconds: number,
+  streaming: Streaming,
 ): ChunkStream {
-  const { send, close } = openEventStream(response, heartbeatSeconds);
+  const { send, close } = openEventStream(response, streaming);
   const chunk = (delta: Record<string, unknown>, finishReason: string | null) => ({
     ...header(meta),
     object: 'chat.completion.chunk',
