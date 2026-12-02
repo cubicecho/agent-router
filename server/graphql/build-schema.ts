@@ -1,3 +1,4 @@
+import { forbidden, OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
 import { buildSchema } from '@vantreeseba/drizzle-graphql';
 import { applyPermissions } from '@vantreeseba/graphql-casl';
 import { type AnyColumn, eq } from 'drizzle-orm';
@@ -6,8 +7,6 @@ import { agentWriteHooks } from '../agents/hooks.ts';
 import { applyAgentsExtension } from '../agents/resolvers.ts';
 import { applyRunsExtension } from '../agents/run-resolvers.ts';
 import { type AgentContext, CALLER_RUN } from '../core/context.ts';
-import { OPERATION_LIMIT_DEFAULTS } from '../core/defaults.ts';
-import { forbidden } from '../core/errors.ts';
 import type { DB } from '../db/client.ts';
 import type { AgentRouterPorts } from '../ports.ts';
 import { applyWorkersExtension } from '../workers/resolvers.ts';

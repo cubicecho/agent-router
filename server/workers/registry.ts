@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import type { DB } from '../db/client.ts';
 import { workers } from '../db/tables/workers.ts';
 import type { ChannelMessage, LocalServer, WorkerHello } from '../runner/protocol.ts';

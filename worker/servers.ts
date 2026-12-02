@@ -3,7 +3,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolResultSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { errorMessage } from '../server/core/errors.ts';
+import { errorMessage } from '../server/core/error-message.ts';
 import { nameSchema } from '../server/core/names.ts';
 import type { LocalServer, LocalTool } from '../server/runner/protocol.ts';
 import { ChildTransport, signalDirectly } from '../server/tools/child-transport.ts';

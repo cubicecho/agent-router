@@ -1,8 +1,8 @@
+import { ErrorCode, OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readCaller } from '../../server/auth/caller.ts';
 import { CALLER_WORKSPACE, type UserCaller } from '../../server/core/context.ts';
-import { NAME_DEFAULTS, OPERATION_LIMIT_DEFAULTS, WORKSPACE_DEFAULTS } from '../../server/core/defaults.ts';
-import { ErrorCode } from '../../server/core/errors.ts';
+import { NAME_DEFAULTS, WORKSPACE_DEFAULTS } from '../../server/core/defaults.ts';
 import { FakeHost } from '../fake-host.ts';
 import { createClient, personCaller, type TestClient } from '../graphql-client.ts';
 import {

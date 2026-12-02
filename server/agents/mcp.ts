@@ -20,7 +20,7 @@ import { ConflictingKeysError } from '../auth/caller.ts';
 import { version } from '../core/config.ts';
 import type { WorkspaceCaller } from '../core/context.ts';
 import { RUN_DEFAULTS } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
 import { AGENT_DEPTH_META_KEY, CAN_ELICIT_META_KEY, HttpStatus } from '../core/wire.ts';
 import type { DB } from '../db/client.ts';

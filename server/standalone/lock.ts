@@ -1,4 +1,4 @@
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 
 // The database lock: one agent-router uses a database at a time. It is a session-level advisory lock, so it lasts as
 // long as the connection that took it.

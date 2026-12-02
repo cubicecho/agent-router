@@ -1,10 +1,10 @@
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runnableAgent } from '../../server/agents/start.ts';
 import { AdminRole } from '../../server/core/admin-roles.ts';
 import { CALLER_RUN } from '../../server/core/context.ts';
 import { WORKSPACE_DEFAULTS } from '../../server/core/defaults.ts';
-import { ErrorCode } from '../../server/core/errors.ts';
 import { workspaceAgentDisabledServers } from '../../server/db/tables/workspace-agent-disabled-servers.ts';
 import { workspaceAgentDisabledTools } from '../../server/db/tables/workspace-agent-disabled-tools.ts';
 import { FakeHost } from '../fake-host.ts';

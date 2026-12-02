@@ -6,7 +6,7 @@ import {
   ToolDiscovery,
   type ToolDispatch,
 } from '@cubicecho/agent-core';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import {
   type RunAssignment,
   type RunOutcome,

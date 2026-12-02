@@ -4,7 +4,7 @@ import express, { type NextFunction, type Request, type Response, type Router } 
 import { ConflictingKeysError } from '../auth/caller.ts';
 import type { WorkspaceCaller } from '../core/context.ts';
 import { RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
 import type { Snapshot, SnapshotHost } from '../db/snapshot.ts';
 import type { RunResume } from '../db/tables/runs.ts';

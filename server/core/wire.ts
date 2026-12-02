@@ -19,6 +19,9 @@ export const HttpStatus = {
 } as const;
 export type HttpStatus = (typeof HttpStatus)[keyof typeof HttpStatus];
 
+/** The `code` a REST door answers its own failure with, as Yoga masks one on /graphql. The log says why. */
+export const INTERNAL_ERROR = 'INTERNAL_SERVER_ERROR' as const;
+
 /** What every workspace key starts with, so a leaked one is recognisable as the router's. */
 export const KEY_PREFIX = 'air_';
 /** What every worker key starts with, so no door for apps or people mistakes one for theirs. */

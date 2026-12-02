@@ -1,6 +1,6 @@
 import { type Runtime, runAgentLoop } from '@cubicecho/agent-core';
 import type { WorkerSettings } from '../server/core/defaults.ts';
-import { errorMessage } from '../server/core/errors.ts';
+import { errorMessage } from '../server/core/error-message.ts';
 import {
   type ChannelMessage,
   ChannelMessageType,

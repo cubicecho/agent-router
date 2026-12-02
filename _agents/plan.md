@@ -86,8 +86,8 @@ hand-written fields, and its casl permissions. A host merges the finished schema
 - **Fields across packages go away** in the merged schema: `Workspace.serversAggregate`, a revision's, key's or
   worker's `creator` (`createdBy` stays, as a plain id), and filters through a workspace's servers. The host adds them
   back in its links layer (ai-router#75), and its UI queries are rewritten until then.
-- **What the host's handler keeps:** Yoga, the operation's depth, alias and cost limits, and the SSE transport of the
-  subscription. This package caps only its list sizes (`OPERATION_LIMIT_DEFAULTS`).
+- **What the host's handler keeps:** Yoga, the operation's depth, alias and cost limits (server-kit's `useOperationLimits`), and the SSE transport of the
+  subscription. This package caps only its list sizes, at server-kit's `OPERATION_LIMIT_DEFAULTS`.
 
 ## Decisions (2026-11-25)
 

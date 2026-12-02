@@ -1,13 +1,14 @@
 import { type RunEventInput, RunEventKind } from '@cubicecho/agent-core';
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import { NOT_JSON, TOO_LARGE } from '../agents/routes.ts';
 import { ConflictingKeysError, readWorkerCaller } from '../auth/caller.ts';
 import type { WorkerCaller } from '../core/context.ts';
-import { ErrorCode, errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import { headersOf } from '../core/headers.ts';
 import { isRecord } from '../core/is-record.ts';
-import { HttpStatus, MODELS_BASE_URL } from '../core/wire.ts';
+import { HttpStatus, INTERNAL_ERROR, MODELS_BASE_URL } from '../core/wire.ts';
 import type { SnapshotHost } from '../db/snapshot.ts';
 import { SESSION_HEADER } from '../models/affinity.ts';
 import { TOOL_ORIGIN_ROUTER } from '../runner/assignment.ts';
@@ -64,7 +65,12 @@ type WorkerResponse = Response<unknown, WorkerLocals>;
  * @param code - The code.
  * @param error - What the worker is told.
  */
-function refuse(response: Response, status: HttpStatus, code: ErrorCode | typeof RUN_NOT_FOUND, error: string): void {
+function refuse(
+  response: Response,
+  status: HttpStatus,
+  code: ErrorCode | typeof RUN_NOT_FOUND | typeof INTERNAL_ERROR,
+  error: string,
+): void {
   response.status(status).json({ error, code });
 }
 
@@ -346,12 +352,7 @@ export function createWorkerRoutes({ snapshot, workers }: WorkerRoutesDeps): Rou
       response.end();
       return;
     }
-    refuse(
-      response,
-      HttpStatus.InternalServerError,
-      ErrorCode.Internal,
-      'The router failed to answer. Its log says why.',
-    );
+    refuse(response, HttpStatus.InternalServerError, INTERNAL_ERROR, 'The router failed to answer. Its log says why.');
   });
 
   return router;

@@ -1,7 +1,7 @@
 import { fold, isNested, type RunEvent, type RunEventInput, RunEventKind } from '@cubicecho/agent-core';
 import { and, asc, eq, gt, inArray, max } from 'drizzle-orm';
 import { RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import type { DB } from '../db/client.ts';
 import { type NewRunEventRow, type RunEventRow, runEvents } from '../db/tables/run-events.ts';
 import { RunStatus, runs } from '../db/tables/runs.ts';

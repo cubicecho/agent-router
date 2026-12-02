@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage } from '../core/error-message.ts';
 import { AGENT_ROUTER_MIGRATIONS, type DB } from '../db/client.ts';
 import { relations } from '../db/relations.ts';
 import { holdPostgresLock, type ReleaseLock } from './lock.ts';

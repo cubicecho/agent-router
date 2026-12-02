@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN_ROLES, AdminRole } from '../../server/core/admin-roles.ts';
 import { CALLER_RUN, type RunCaller, type UserCaller } from '../../server/core/context.ts';
-import { ErrorCode } from '../../server/core/errors.ts';
 import { FakeHost } from '../fake-host.ts';
 import { createClient, personCaller, type TestClient } from '../graphql-client.ts';
 import { closeTestDb, createTestDb, createWorkspaceWithKey, resetTestDb, type TestDb } from '../helpers.ts';
