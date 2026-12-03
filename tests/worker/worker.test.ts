@@ -132,6 +132,27 @@ describe('the worker program', () => {
     expect(lastEventsAt).toBeLessThan(finishAt);
   });
 
+  it("puts a local server's question to the questions door, and its answer back to the tool", async () => {
+    const ask = 'fixture__ask';
+    router.replies.push({ id: 'c1', name: ask, args: {} }, 'all done');
+    router.questionAnswer = () => ({ action: 'accept', content: { code: '42' } });
+    await start({ config: { servers: { fixture: { command: process.execPath, args: [FIXTURE] } } } });
+    const stretch = assignment('run-1');
+    stretch.targets[ask] = { origin: TOOL_ORIGIN_LOCAL, server: 'fixture', tool: 'ask' };
+    stretch.tools.push({ type: 'function', function: { name: ask, description: ask, parameters: { type: 'object' } } });
+    router.send(ChannelMessageType.Assign, { type: ChannelMessageType.Assign, assignment: stretch });
+    await vi.waitFor(() => expect(router.finishes.has('run-1')).toBe(true));
+
+    expect(router.questions).toEqual([
+      {
+        call: { id: expect.any(String), name: ask },
+        params: expect.objectContaining({ message: 'What is the code?' }),
+      },
+    ]);
+    const outcome = router.finishes.get('run-1');
+    expect(JSON.stringify(outcome?.ok ? outcome.messages : [])).toContain('got 42');
+  });
+
   it('aborts a run on its cancel, and finishes it failed with the reason', async () => {
     router.replies.push(HANG);
     await start();

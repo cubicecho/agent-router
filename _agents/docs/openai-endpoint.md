@@ -1,10 +1,11 @@
 # Call agents with an OpenAI client
 
-`/v1` is an OpenAI-compatible endpoint whose models are the agents a workspace key may run. This page covers calling it, streaming, the app's own tools, conversations, retries, which request fields are taken, and the errors.
+`/v1` is an OpenAI-compatible endpoint whose models are the agents a workspace key may run. This page covers calling it, streaming, the app's own tools, questions a tool asks, conversations, retries, which request fields are taken, and the errors.
 
 - [Call an agent](#call-an-agent)
 - [Streaming](#streaming)
 - [The app's own tools](#the-apps-own-tools)
+- [Questions a tool asks](#questions-a-tool-asks)
 - [Conversations and sessions](#conversations-and-sessions)
 - [Safe retries](#safe-retries)
 - [Request fields](#request-fields)
@@ -81,6 +82,10 @@ for (;;) {
 - Answer every call of the last answer at once, under the ids it gave.
 - The agent decides when it calls a tool: `tool_choice` may only be `auto`. At most 128 tools.
 - An app tool with the name of one of the agent's own is left out and named in `X-AI-Router-Pruned-Tools`. The agent's answers it.
+
+## Questions a tool asks
+
+A tool behind the agent may ask for input (MCP elicitation), from the router's servers, a worker's own, or an agent the agent called. With `agent_core.progress`, the answer then ends with `finish_reason: "tool_calls"` and one call of `agent_core_elicit`, whose arguments are the question: `message`, and `requestedSchema` for a form. Answer it as an app tool, with a `tool` message whose content is the answer as JSON, such as `{"action":"accept","content":{"code":"42"}}`, or `{"action":"decline"}`. The same tool call then carries on. Without `progress`, every question is declined. The run records the question, the action and the names of the fields filled in, never their values.
 
 ## Conversations and sessions
 

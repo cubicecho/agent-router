@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type CallToolResult, ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { ROUTER_DEFAULTS, type RouterSettings } from '../server/core/defaults.ts';
 import { isRecord } from '../server/core/is-record.ts';
-import { HttpStatus, MODELS_BASE_URL } from '../server/core/wire.ts';
+import {
+  AGENT_DEPTH_META_KEY,
+  CLIENT_CAPABILITIES_META_KEY,
+  HttpStatus,
+  MODELS_BASE_URL,
+} from '../server/core/wire.ts';
 import { splitModelId } from '../server/models/naming.ts';
 import { ModelFailure, openAiErrorBody } from '../server/models/openai-error.ts';
 import type {
@@ -59,6 +65,8 @@ export interface FakeServer extends HostServer {
   command: string;
   args: string[];
   env: Record<string, string>;
+  /** Where a server the host reaches over HTTP listens, such as a router's own `/mcp`, and the headers it sends. */
+  http?: { url: string; headers: Record<string, string> };
 }
 
 /** The fake provider's model and its context window. */
@@ -155,6 +163,28 @@ export class FakeHost {
   }
 
   /**
+   * Adds a server the host reaches over streamable HTTP.
+   *
+   * @param name - Its name.
+   * @param url - Where it listens.
+   * @param headers - What every request carries, such as a key.
+   * @returns The server.
+   */
+  addHttpServer(name: string, url: string, headers: Record<string, string>): FakeServer {
+    const server: FakeServer = {
+      id: randomUUID(),
+      name,
+      enabled: true,
+      command: '',
+      args: [],
+      env: {},
+      http: { url, headers },
+    };
+    this.servers.set(name, server);
+    return server;
+  }
+
+  /**
    * Puts a server in a workspace, unless it is there already.
    *
    * @param workspaceId - The workspace.
@@ -225,7 +255,12 @@ export class FakeHost {
       const callKey = randomUUID();
       instance.inFlight.set(callKey, run);
       try {
-        const result = await instance.client.callTool({ name: tool, arguments: args }, undefined, {
+        // As ai-router's tools area does: the depth an agent it starts would be, and whether its questions can be answered.
+        const meta = {
+          ...(run === undefined ? {} : { [AGENT_DEPTH_META_KEY]: run.depth }),
+          ...(run?.onElicit === undefined ? {} : { [CLIENT_CAPABILITIES_META_KEY]: { elicitation: { form: {} } } }),
+        };
+        const result = await instance.client.callTool({ name: tool, arguments: args, _meta: meta }, undefined, {
           ...(run?.signal === undefined ? {} : { signal: run.signal }),
           ...(run?.onProgress === undefined
             ? {}
@@ -373,14 +408,18 @@ export class FakeHost {
         const onElicit = others.length === 0 ? only?.onElicit : undefined;
         return onElicit === undefined ? { action: 'decline' } : onElicit(question.params, { signal: extra.signal });
       });
-      await client.connect(
-        new StdioClientTransport({
-          command: server.command,
-          args: server.args,
-          env: { PATH: process.env.PATH ?? '', ...server.env },
-          stderr: 'ignore',
-        }),
-      );
+      const transport =
+        server.http === undefined
+          ? new StdioClientTransport({
+              command: server.command,
+              args: server.args,
+              env: { PATH: process.env.PATH ?? '', ...server.env },
+              stderr: 'ignore',
+            })
+          : new StreamableHTTPClientTransport(new URL(server.http.url), {
+              requestInit: { headers: server.http.headers },
+            });
+      await client.connect(transport);
       return { client, inFlight };
     })();
     this.instances.set(key, started);

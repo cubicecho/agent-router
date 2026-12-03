@@ -22,13 +22,20 @@ import type { WorkspaceCaller } from '../core/context.ts';
 import { RUN_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
-import { AGENT_DEPTH_META_KEY, CAN_ELICIT_META_KEY, HttpStatus } from '../core/wire.ts';
+import {
+  AGENT_DEPTH_META_KEY,
+  CAN_ELICIT_META_KEY,
+  CLIENT_CAPABILITIES_META_KEY,
+  ElicitMode,
+  HttpStatus,
+} from '../core/wire.ts';
 import type { DB } from '../db/client.ts';
 import type { SnapshotHost } from '../db/snapshot.ts';
 import { RunStatus } from '../db/tables/runs.ts';
 import type { ModelsPort } from '../ports.ts';
 import { appCaller } from './app-caller.ts';
 import { readConversationKey } from './conversation.ts';
+import { DECLINED } from './elicit.ts';
 import { resolveAgent, UnreadableAgentError } from './layers.ts';
 import { McpQuestions } from './mcp-questions.ts';
 import { callResultOf, serveTasks, TASKS_CAPABILITY, taskOf } from './mcp-tasks.ts';
@@ -149,13 +156,33 @@ function depthOf(meta: unknown): number {
 }
 
 /**
- * Reads whether a call's client can answer a server's questions.
+ * Reads the modes in which a call's client can answer a server's questions, from the capabilities it names on the
+ * call. An `elicitation` with neither mode named means form, as the spec says.
  *
  * @param meta - The call's `_meta`.
- * @returns true only when it says so.
+ * @returns The modes, empty when it can't answer.
  */
-function canElicit(meta: unknown): boolean {
-  return isRecord(meta) && meta[CAN_ELICIT_META_KEY] === true;
+function elicitModesOf(meta: unknown): ElicitMode[] {
+  if (isRecord(meta) === false) {
+    return [];
+  }
+  const capabilities = meta[CLIENT_CAPABILITIES_META_KEY];
+  const elicitation = isRecord(capabilities) ? capabilities.elicitation : undefined;
+  if (isRecord(elicitation)) {
+    const named = Object.values(ElicitMode).filter((mode) => isRecord(elicitation[mode]));
+    return named.length === 0 ? [ElicitMode.Form] : named;
+  }
+  return meta[CAN_ELICIT_META_KEY] === true ? [ElicitMode.Form] : [];
+}
+
+/**
+ * Reads the mode a server's question is asked in.
+ *
+ * @param params - The question.
+ * @returns Its mode: form, unless it names another.
+ */
+function modeOf(params: ElicitRequest['params']): string {
+  return params.mode ?? ElicitMode.Form;
 }
 
 /**
@@ -355,11 +382,13 @@ export function createAgentMcpRoutes({ db, snapshot, runs, models, now = () => n
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const progressToken = request.params._meta?.progressToken;
       const started = await startCall(caller, request.params.name, request.params.arguments, request.params._meta);
-      const canAsk = canElicit(request.params._meta);
+      const modes: string[] = elicitModesOf(request.params._meta);
+      const canAsk = modes.length > 0;
+      // A question in a mode the client didn't name is declined: the spec forbids sending it.
       const asker =
         (runId: string): NonNullable<RunListener['onElicit']> =>
-        (params, { signal }) =>
-          questions.ask(runId, caller.workspaceId, params, signal);
+        async (params, { signal }) =>
+          modes.includes(modeOf(params)) ? questions.ask(runId, caller.workspaceId, params, signal) : DECLINED;
       if (request.params.task !== undefined) {
         return callAgentAsTask(started, progressToken, canAsk ? asker : undefined);
       }

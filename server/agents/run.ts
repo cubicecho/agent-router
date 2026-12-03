@@ -15,7 +15,12 @@ import {
   type StackWarning,
 } from '@cubicecho/agent-core';
 import type { ResolvedAgent } from '@cubicecho/agent-core/spec';
-import type { CallToolResult, ElicitRequest, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import {
+  type CallToolResult,
+  type ElicitRequest,
+  ElicitRequestParamsSchema,
+  type ElicitResult,
+} from '@modelcontextprotocol/sdk/types.js';
 import { and, arrayOverlaps, desc, eq, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
@@ -43,6 +48,7 @@ import {
   type RunPorts,
   TOOL_ORIGIN_LOCAL,
   TOOL_ORIGIN_ROUTER,
+  type ToolCallOptions,
   type ToolDefinition,
   type ToolOrigin,
 } from '../runner/assignment.ts';
@@ -1077,23 +1083,40 @@ export function createRunService({
       return turn;
     };
     const asks = hearing.listener.onElicit ?? (input.request.progress ? parkInTurn : undefined);
+    /**
+     * Asks a question a server put during one of the run's calls, recording the question and how it was answered, but
+     * never what was typed.
+     *
+     * @param call - The model's call the server was answering.
+     * @returns The asker, or undefined when no one can answer.
+     */
+    const askFor = (call: ToolCallOptions['call']): ToolElicit | undefined =>
+      asks &&
+      (async (params, options) => {
+        say({ kind: RunEventKind.Elicit, id: call.id, name: call.name, text: params.message });
+        const said = await asks(params, options);
+        const fields = answeredFields(params, said);
+        say({
+          kind: RunEventKind.ElicitAnswer,
+          id: call.id,
+          name: call.name,
+          text: said.action,
+          ...(fields.length > 0 ? { fields } : {}),
+        });
+        return said;
+      });
+    // A worker's own server asks through here; one that sent a question MCP can't read is declined.
+    const elicit: NonNullable<RunPorts['elicit']> = async (params, { call, signal }) => {
+      const onElicit = askFor(call);
+      const question = ElicitRequestParamsSchema.safeParse(params);
+      if (onElicit === undefined || question.success === false) {
+        return DECLINED;
+      }
+      return onElicit(question.data, { signal });
+    };
     const callRouterTool: RunPorts['callRouterTool'] = async (serverId, tool, args, { call, signal }) => {
       const nestedSeqs = new Map<string, number>();
-      const onElicit: ToolElicit | undefined =
-        asks &&
-        (async (params, options) => {
-          say({ kind: RunEventKind.Elicit, id: call.id, name: call.name, text: params.message });
-          const said = await asks(params, options);
-          const fields = answeredFields(params, said);
-          say({
-            kind: RunEventKind.ElicitAnswer,
-            id: call.id,
-            name: call.name,
-            text: said.action,
-            ...(fields.length > 0 ? { fields } : {}),
-          });
-          return said;
-        });
+      const onElicit = askFor(call);
       const result = await tools.callTool(serverId, workspace.id, tool, args, {
         agentId: agent.id,
         agentName: agent.name,
@@ -1180,6 +1203,7 @@ export function createRunService({
       const outcome = await runsOn.execute(assignment, {
         modelFetch,
         callRouterTool,
+        elicit,
         publish: heard,
         signal: runSignal,
       });

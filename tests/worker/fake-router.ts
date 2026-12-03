@@ -8,6 +8,7 @@ import type {
   RunOutcome,
   WorkerDoor,
   WorkerHello,
+  WorkerQuestion,
 } from '../../server/runner/protocol.ts';
 import { RUN_NOT_FOUND } from '../../server/runner/protocol.ts';
 
@@ -49,6 +50,10 @@ export interface FakeRouter {
   notFound: Map<string, Set<WorkerDoor>>;
   /** What the tools door answers. */
   toolAnswer: (call: RouterToolCall) => RouterToolAnswer;
+  /** The questions the questions door heard. */
+  questions: WorkerQuestion[];
+  /** What the questions door answers. */
+  questionAnswer: (question: WorkerQuestion) => unknown;
   /**
    * Sends one event to every open channel.
    *
@@ -148,6 +153,8 @@ export async function startFakeRouter(): Promise<FakeRouter> {
     replies: [],
     notFound: new Map(),
     toolAnswer: (call) => ({ ok: true, text: `echoed ${JSON.stringify(call.args)}` }),
+    questions: [],
+    questionAnswer: () => ({ action: 'decline' }),
     send: (event, data) => {
       for (const res of channels) {
         res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -209,6 +216,15 @@ export async function startFakeRouter(): Promise<FakeRouter> {
       const call = (await readJson(req)) as RouterToolCall;
       router.toolCalls.push(call);
       json(res, HttpStatus.Ok, router.toolAnswer(call));
+      return;
+    }
+    if (door === '/elicit') {
+      const question = (await readJson(req)) as WorkerQuestion;
+      router.questions.push(question);
+      // As the router's slow answers do: headers at once, a keep-alive space, then the JSON.
+      res.writeHead(HttpStatus.Ok, { 'content-type': 'application/json' });
+      res.write(' ');
+      res.end(JSON.stringify(router.questionAnswer(question)));
       return;
     }
     if (door === '/events') {

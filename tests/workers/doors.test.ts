@@ -1,4 +1,4 @@
-import { createRuntime, type RunEvent, type RunEventInput, RunEventKind } from '@cubicecho/agent-core';
+import { createRuntime, ELICIT_TOOL, type RunEvent, type RunEventInput, RunEventKind } from '@cubicecho/agent-core';
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { count, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -58,6 +58,10 @@ class FakeWorker {
   readonly assignments: RunAssignment[] = [];
   /** The local tool calls it answered: server, tool and args. */
   readonly localCalls: { server: string; tool: string; args: Record<string, unknown> }[] = [];
+  /** The router tool calls whose answer's headers came, before or after the answer itself. */
+  readonly toolCallsHeard: string[] = [];
+  /** A question its local tool asks through the questions door, and says the answer of. Absent, it asks none. */
+  localQuestion: { message: string; requestedSchema: Record<string, unknown> } | undefined;
   private readonly channel = new AbortController();
   private readonly cancels = new Map<string, AbortController>();
   onAssign: OnAssign = (assignment) => void this.run(assignment);
@@ -202,15 +206,21 @@ class FakeWorker {
       },
       callRouterTool: async (server, tool, args, { call }) => {
         const response = await this.door(runDoorPath(runId, WorkerDoor.Tools), { server, tool, args, call });
+        this.toolCallsHeard.push(call.name);
         const answer: RouterToolAnswer = await response.json();
         if (answer.ok === false) {
           throw new Error(answer.error);
         }
         return answer.text;
       },
-      callLocalTool: async (server, tool, args) => {
+      callLocalTool: async (server, tool, args, { call }) => {
         this.localCalls.push({ server, tool, args });
-        return `${server} says ${HOST}`;
+        if (this.localQuestion === undefined) {
+          return `${server} says ${HOST}`;
+        }
+        const params = this.localQuestion;
+        const response = await this.door(runDoorPath(runId, WorkerDoor.Elicit), { call, params });
+        return `${server} heard ${JSON.stringify(await response.json())}`;
       },
       publish: (event: RunEventInput): RunEvent => {
         posting = posting.then(async () => {
@@ -435,6 +445,78 @@ describe('the worker doors', () => {
     expect(await wrongWorker.json()).toMatchObject({ code: RUN_NOT_FOUND });
     expect(noRun.status).toBe(HttpStatus.NotFound);
     expect(ownRun.status).toBe(HttpStatus.Ok);
+  });
+
+  it("puts a worker's own server's question to the /v1 app, and its answer back, refusing a call not local", async () => {
+    const worker = await placeOnWorker();
+    const base = await startWithWorkers();
+    const fake = new FakeWorker(base, worker.secret);
+    fake.localQuestion = {
+      message: 'Which box?',
+      requestedSchema: { type: 'object', properties: { box: { type: 'string' } } },
+    };
+    await fake.dialIn();
+    h.script = (body) => {
+      const last = lastMessage(body);
+      return last.role === 'tool'
+        ? { content: `The box said: ${last.content}` }
+        : { call: { name: LOCAL_TOOL, args: {} } };
+    };
+    const body = { model: 'helper', messages: [QUESTION], agent_core: { progress: true } };
+
+    const first = await (await h.complete(base, body)).json();
+    const [call] = first.choices[0].message.tool_calls;
+    expect(call.function.name).toBe(ELICIT_TOOL);
+    expect(JSON.parse(call.function.arguments).message).toBe('Which box?');
+    const [assignment] = fake.assignments;
+    const notLocal = await fake.door(runDoorPath(assignment.runId, WorkerDoor.Elicit), {
+      call: { id: 'x', name: ECHO },
+      params: { message: 'Not mine to ask' },
+    });
+    expect(notLocal.status).toBe(HttpStatus.BadRequest);
+
+    const accepted = JSON.stringify({ action: 'accept', content: { box: 'gpu' } });
+    const reply = { role: 'tool', tool_call_id: call.id, content: accepted };
+    const second = await h.complete(base, { ...body, messages: [QUESTION, first.choices[0].message, reply] });
+    const answer = await second.json();
+    expect(answer.choices[0].message.content).toBe(`The box said: box heard ${accepted}`);
+  });
+
+  it("declines a worker's own server's question for an app that can't answer", async () => {
+    const worker = await placeOnWorker();
+    const base = await startWithWorkers();
+    const fake = new FakeWorker(base, worker.secret);
+    fake.localQuestion = { message: 'Which box?', requestedSchema: { type: 'object', properties: {} } };
+    await fake.dialIn();
+    h.script = (body) => {
+      const last = lastMessage(body);
+      return last.role === 'tool' ? { content: last.content } : { call: { name: LOCAL_TOOL, args: {} } };
+    };
+
+    const answer = await (await h.complete(base, { model: 'helper', messages: [QUESTION] })).json();
+
+    expect(answer.choices[0].message.content).toBe('box heard {"action":"decline"}');
+  });
+
+  it("sends a router tool's answer headers at once, while the tool still waits on a person", async () => {
+    const worker = await placeOnWorker();
+    const base = await startWithWorkers();
+    const fake = new FakeWorker(base, worker.secret);
+    await fake.dialIn();
+    const ask = 'fix_ture__ask';
+    h.script = (body) => {
+      const last = lastMessage(body);
+      return last.role === 'tool' ? { content: last.content } : { call: { name: ask, args: {} } };
+    };
+    const body = { model: 'helper', messages: [QUESTION], agent_core: { progress: true } };
+
+    const first = await (await h.complete(base, body)).json();
+    const [call] = first.choices[0].message.tool_calls;
+    await until(() => fake.toolCallsHeard.includes(ask), "the tool door's headers");
+
+    const reply = { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ action: 'decline' }) };
+    const second = await h.complete(base, { ...body, messages: [QUESTION, first.choices[0].message, reply] });
+    expect((await second.json()).choices[0].message.content).toBe('decline');
   });
 
   it('refuses a workspace key on the worker doors with 401', async () => {

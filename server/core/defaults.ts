@@ -131,6 +131,11 @@ export interface WorkerSettings {
   cancelGraceMs: number;
   /** Largest JSON body the worker doors accept, as `express.json` reads it: a model call carries the transcript. */
   bodyLimit: string;
+  /**
+   * How often a door whose answer may wait on a tool or a person writes a space, so the worker's `fetch` doesn't give
+   * up on a quiet answer: Node's waits 300 s for headers and 300 s between chunks.
+   */
+  doorKeepAliveMs: number;
 }
 
 export const WORKER_DEFAULTS: Readonly<WorkerSettings> = Object.freeze({
@@ -141,6 +146,7 @@ export const WORKER_DEFAULTS: Readonly<WorkerSettings> = Object.freeze({
   maxRunsAtOnce: 8,
   cancelGraceMs: 10_000,
   bodyLimit: '8mb',
+  doorKeepAliveMs: 30_000,
 });
 
 /**

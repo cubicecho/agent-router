@@ -2,7 +2,7 @@ import { ELICIT_TOOL, ElicitAction, runAgentLoop } from '@cubicecho/agent-core';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { RunStatus, runs } from '../../server/db/tables/runs.ts';
-import { lastMessage, type Reply, useRunHarness } from './run-harness.ts';
+import { HELPER_DOCUMENT, lastMessage, type Reply, sentToolNames, useRunHarness } from './run-harness.ts';
 
 // An MCP server asks for input during a tool call, and whoever called the agent answers it.
 
@@ -112,6 +112,55 @@ describe('a server asking for input during a run', () => {
     });
     expect(asked).toEqual(['What is the code?']);
     expect(result.turn.content).toContain('got 42');
+  });
+
+  it('passes a question up from a server behind an agent that another agent called, to the /v1 app', async () => {
+    const { base } = await h.startRouter();
+    // The host reaches this router's own /mcp with the workspace's key, so `boss` can call `helper` as a tool.
+    h.host.addHttpServer('self', `${base}/mcp`, { authorization: `Bearer ${h.keySecret}` });
+    const boss = await h.createAgent({
+      ...HELPER_DOCUMENT,
+      id: 'boss',
+      name: 'Boss',
+      tools: { servers: ['self'], maxIterations: 4 },
+    });
+    await h.offer(h.workspaceId, boss.id, ['self']);
+    const callsHelper = 'self__helper';
+    h.script = (body) => {
+      // `helper` reaches `self` too, as it is in the workspace: only it has the asking tool.
+      const isBoss = sentToolNames(body).includes(ASK) === false;
+      const last = lastMessage(body);
+      if (isBoss) {
+        return last.role === 'tool'
+          ? { content: `The helper said: ${last.content}` }
+          : { call: { name: callsHelper, args: { message: 'open it' } } };
+      }
+      return askScript(body);
+    };
+    const body = { model: 'boss', messages: [QUESTION], agent_core: { progress: true } };
+
+    const first = await (await h.complete(base, body)).json();
+    const [call] = first.choices[0].message.tool_calls;
+    expect(call.function.name).toBe(ELICIT_TOOL);
+    expect(JSON.parse(call.function.arguments).message).toBe('What is the code?');
+
+    const reply = { role: 'tool', tool_call_id: call.id, content: ACCEPTED };
+    const second = await h.complete(base, { ...body, messages: [QUESTION, first.choices[0].message, reply] });
+    const answer = await second.json();
+    expect(answer.choices[0].message.content).toBe(`The helper said: The tool said: got ${SECRET}`);
+    const rows = await h.db.select().from(runs);
+    expect(rows.map((row) => [row.agentName, row.status]).sort()).toEqual([
+      ['boss', RunStatus.Completed],
+      ['helper', RunStatus.Completed],
+    ]);
+    // Each run on the way records the question and how it was answered, never what was typed.
+    for (const row of rows) {
+      const events = (await (await h.get(`${base}/runs/${row.id}/events`)).json()).events;
+      expect(events).toContainEqual(expect.objectContaining({ kind: 'elicit', text: 'What is the code?' }));
+      expect(events).toContainEqual(
+        expect.objectContaining({ kind: 'elicit-answer', text: 'accept', fields: ['code'] }),
+      );
+    }
   });
 
   it('ends a run cancelled while it waits on a question', async () => {

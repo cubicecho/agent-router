@@ -1,4 +1,4 @@
-import { type RunEventInput, RunEventKind } from '@cubicecho/agent-core';
+import { ElicitAction, type ElicitAnswer, type RunEventInput, RunEventKind } from '@cubicecho/agent-core';
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import { toHeaders } from '@cubicecho/server-kit/http';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
@@ -6,13 +6,14 @@ import { z } from 'zod';
 import { NOT_JSON, TOO_LARGE } from '../agents/routes.ts';
 import { ConflictingKeysError, readWorkerCaller } from '../auth/caller.ts';
 import type { WorkerCaller } from '../core/context.ts';
+import { WORKER_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
 import type { OpenStreams } from '../core/open-streams.ts';
 import { HttpStatus, INTERNAL_ERROR, MODELS_BASE_URL } from '../core/wire.ts';
 import type { SnapshotHost } from '../db/snapshot.ts';
 import { SESSION_HEADER } from '../models/affinity.ts';
-import { TOOL_ORIGIN_ROUTER } from '../runner/assignment.ts';
+import { TOOL_ORIGIN_LOCAL, TOOL_ORIGIN_ROUTER } from '../runner/assignment.ts';
 import {
   type ChannelMessage,
   ChannelMessageType,
@@ -24,6 +25,7 @@ import {
   runOutcomeSchema,
   WorkerDoor,
   workerHelloSchema,
+  workerQuestionSchema,
 } from '../runner/protocol.ts';
 import type { RemoteRun, RemoteWorkers } from './remote.ts';
 
@@ -37,6 +39,8 @@ const FORWARDED_HEADERS = ['content-type', 'accept'];
 const ANSWERED_HEADERS = ['content-type', 'cache-control'];
 /** Every kind of event agent-core's loop says, which is all a batch may carry. */
 const RUN_EVENT_KINDS = new Set<string>(Object.values(RunEventKind));
+/** What a question no one can answer gets. */
+const DECLINED: ElicitAnswer = { action: ElicitAction.Decline };
 /** A run's id, before it is looked up. */
 const runIdSchema = z.uuid();
 
@@ -122,6 +126,28 @@ function requestSignal(response: Response, run: RemoteRun): AbortSignal {
     }
   });
   return AbortSignal.any([closed.signal, run.ports.signal]);
+}
+
+/** What a keep-alive writes: whitespace, which JSON reads past. */
+const KEEP_ALIVE = ' ';
+
+/**
+ * Answers with JSON that may take long to work out: a tool call, or a question waiting on a person. The headers go at
+ * once and a space every `doorKeepAliveMs`, so the worker's `fetch` never sees a quiet answer, then the JSON.
+ *
+ * @param response - The answer. Nothing may have been sent on it.
+ * @param work - Works out the body. It must not reject: a failure is part of the body.
+ * @returns Resolves once the answer is sent.
+ */
+async function answerSlowly(response: Response, work: Promise<unknown>): Promise<void> {
+  response.status(HttpStatus.Ok).type(JSON_TYPE);
+  response.flushHeaders();
+  const keepAlive = setInterval(() => response.write(KEEP_ALIVE), WORKER_DEFAULTS.doorKeepAliveMs);
+  try {
+    response.end(JSON.stringify(await work));
+  } finally {
+    clearInterval(keepAlive);
+  }
 }
 
 /**
@@ -288,21 +314,40 @@ export function createWorkerRoutes({ snapshot, workers, streams }: WorkerRoutesD
     const isTarget = Object.values(run.assignment.targets).some(
       (target) => target.origin === TOOL_ORIGIN_ROUTER && target.server === server && target.tool === tool,
     );
-    let answer: RouterToolAnswer;
     if (isTarget === false) {
-      answer = { ok: false, error: `This run has no tool "${tool}" on server ${server}.` };
-    } else {
-      try {
-        const text = await run.ports.callRouterTool(server, tool, args, {
-          call,
-          signal: requestSignal(response, run),
-        });
-        answer = { ok: true, text };
-      } catch (error) {
-        answer = { ok: false, error: errorMessage(error) };
-      }
+      const answer: RouterToolAnswer = { ok: false, error: `This run has no tool "${tool}" on server ${server}.` };
+      response.json(answer);
+      return;
     }
-    response.json(answer);
+    const signal = requestSignal(response, run);
+    const answer: Promise<RouterToolAnswer> = run.ports.callRouterTool(server, tool, args, { call, signal }).then(
+      (text) => ({ ok: true, text }),
+      (error: unknown) => ({ ok: false, error: errorMessage(error) }),
+    );
+    await answerSlowly(response, answer);
+  });
+
+  router.post(`/runs/:id${WorkerDoor.Elicit}`, async (request: Request, response: WorkerResponse) => {
+    const run = runOf(response);
+    const parsed = workerQuestionSchema.safeParse(request.body);
+    if (parsed.success === false) {
+      const said = "Send the question: the model call it was asked during, and the server's elicitation params.";
+      refuse(response, HttpStatus.BadRequest, ErrorCode.BadUserInput, said);
+      return;
+    }
+    const { call, params } = parsed.data;
+    const target = run.assignment.targets[call.name];
+    if (target?.origin !== TOOL_ORIGIN_LOCAL) {
+      const said = `This run has no tool "${call.name}" on the worker: only a worker's own server's call may ask.`;
+      refuse(response, HttpStatus.BadRequest, ErrorCode.BadUserInput, said);
+      return;
+    }
+    const signal = requestSignal(response, run);
+    const asked = run.ports.elicit?.(params, { call, signal }) ?? Promise.resolve(DECLINED);
+    await answerSlowly(
+      response,
+      asked.catch(() => DECLINED),
+    );
   });
 
   router.post(`/runs/:id${WorkerDoor.Events}`, (request: Request, response: WorkerResponse) => {

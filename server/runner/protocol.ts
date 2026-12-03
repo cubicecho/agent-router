@@ -25,6 +25,8 @@ export const WorkerDoor = {
   Model: '/model',
   /** `POST` a {@link RouterToolCall}, answered with a {@link RouterToolAnswer}. */
   Tools: '/tools/call',
+  /** `POST` a {@link WorkerQuestion}, answered with an MCP `ElicitResult`. */
+  Elicit: '/elicit',
   /** `POST` an {@link EventBatch}. */
   Events: '/events',
   /** `POST` the stretch's {@link RunOutcome}. */
@@ -141,6 +143,15 @@ export const routerToolCallSchema = z.object({
   call: z.object({ id: z.string().min(1), name: z.string().min(1) }),
 });
 export type RouterToolCall = z.infer<typeof routerToolCallSchema>;
+
+/** A question one of the worker's own servers put during a call of the run's, for whoever the run answers to. */
+export const workerQuestionSchema = z.object({
+  /** The model's call the server was answering when it asked, as the loop numbered it. */
+  call: z.object({ id: z.string().min(1), name: z.string().min(1) }),
+  /** The question, as MCP's `elicitation/create` sends it. The router reads the rest of its shape. */
+  params: z.looseObject({ message: z.string(), mode: z.string().optional() }),
+});
+export type WorkerQuestion = z.infer<typeof workerQuestionSchema>;
 
 /** What a router tool said: its text, or the failure the model is told. */
 export type RouterToolAnswer = { ok: true; text: string } | { ok: false; error: string };
