@@ -1,3 +1,9 @@
+# [0.11.0](https://github.com/cubicecho/agent-router/compare/v0.10.1...v0.11.0) (2026-12-04)
+
+### Features
+
+* pass a tool's questions up through agents and workers to the caller ([f0e7705](https://github.com/cubicecho/agent-router/commit/f0e77052174aa52d86180dc8f0a2ce7483b4d6f3))
+
 ## [0.10.1](https://github.com/cubicecho/agent-router/compare/v0.10.0...v0.10.1) (2026-12-02)
 
 ### Bug Fixes
