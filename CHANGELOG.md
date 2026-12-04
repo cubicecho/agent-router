@@ -1,3 +1,9 @@
+# [0.12.0](https://github.com/cubicecho/agent-router/compare/v0.11.1...v0.12.0) (2026-12-04)
+
+### Features
+
+* **agents:** pass the app's artifact tool to the run's loop ([3bc271c](https://github.com/cubicecho/agent-router/commit/3bc271ccd2e390c96ef02c1956830caabde80218))
+
 ## [0.11.1](https://github.com/cubicecho/agent-router/compare/v0.11.0...v0.11.1) (2026-12-04)
 
 ### Bug Fixes
