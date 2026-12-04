@@ -1,3 +1,9 @@
+## [0.11.1](https://github.com/cubicecho/agent-router/compare/v0.11.0...v0.11.1) (2026-12-04)
+
+### Bug Fixes
+
+* **agents:** take an app tool named record_artifact ([6597256](https://github.com/cubicecho/agent-router/commit/6597256936b603e6a7bac4b843ff205c28fa93fe))
+
 # [0.11.0](https://github.com/cubicecho/agent-router/compare/v0.10.1...v0.11.0) (2026-12-04)
 
 ### Features
