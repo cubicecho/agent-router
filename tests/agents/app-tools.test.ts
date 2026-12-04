@@ -145,6 +145,18 @@ describe('app tools', () => {
     expect(events.filter((event) => event.kind === 'done')).toEqual([expect.objectContaining({ ok: true })]);
   });
 
+  it('hands back an app tool named record_artifact, which the loop never declares itself', async () => {
+    const recordArtifact = { type: 'function', function: { name: 'record_artifact', parameters: { type: 'object' } } };
+    h.script = () => ({ call: { name: 'record_artifact', args: { location: '/work/plan.md' } } });
+    const { base } = await h.startRouter();
+    const { answer, calls } = await handBack(base, { tools: [recordArtifact] });
+    expect(answer.choices[0].finish_reason).toBe('tool_calls');
+    expect(calls).toEqual([
+      expect.objectContaining({ function: expect.objectContaining({ name: 'record_artifact' }) }),
+    ]);
+    expect(sentToolNames(h.received[0]).filter((name) => name === 'record_artifact')).toHaveLength(1);
+  });
+
   it("keeps the run's input: its question, then each resume's answers in turn", async () => {
     // Asks twice, so the run is resumed twice.
     h.script = (body) => {

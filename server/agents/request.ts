@@ -5,7 +5,6 @@ import {
   LOAD_TOOLS,
   PROGRESS_FIELD,
   parseAppParts,
-  RECORD_ARTIFACT,
 } from '@cubicecho/agent-core';
 import {
   checkLockedFields,
@@ -25,7 +24,7 @@ export type ChatMessage = AgentLoopOptions['messages'][number];
 export type AppTool = Extract<NonNullable<AgentLoopOptions['hostTools']>[number], { type: 'function' }>;
 
 /** The names the loop gives its own tools, which an app tool may not take. */
-const LOOP_TOOL_NAMES: ReadonlySet<string> = new Set([LOAD_TOOLS, CALL_TOOL, RECORD_ARTIFACT]);
+const LOOP_TOOL_NAMES: ReadonlySet<string> = new Set([LOAD_TOOLS, CALL_TOOL]);
 /** OpenAI's rule for a function name. */
 const FUNCTION_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 /** The one `tool_choice` the router takes: the agent decides when it calls a tool. */
