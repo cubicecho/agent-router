@@ -1,4 +1,4 @@
-import type { RunEvent } from '@cubicecho/agent-core';
+import { artifactToolPrompt, type RunEvent } from '@cubicecho/agent-core';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { ROUTER_DEFAULTS } from '../../server/core/defaults.ts';
@@ -155,6 +155,24 @@ describe('app tools', () => {
       expect.objectContaining({ function: expect.objectContaining({ name: 'record_artifact' }) }),
     ]);
     expect(sentToolNames(h.received[0]).filter((name) => name === 'record_artifact')).toHaveLength(1);
+  });
+
+  it("tells the loop of the app's artifact tool, and keeps it when a resume sends no tools", async () => {
+    h.script = ASK_SCRIPT;
+    const { base } = await h.startRouter();
+    const line = artifactToolPrompt('ask_user');
+    const systemOf = (body: Record<string, unknown> | undefined): string =>
+      sentMessages(body)
+        .filter((message) => message.role === 'system')
+        .map((message) => String(message.content))
+        .join('\n');
+    const { runId, message, calls } = await handBack(base, { agent_core: { artifactTool: 'ask_user' } });
+    expect(systemOf(h.received[0])).toContain(line);
+    const { tools: _sent, ...withoutTools } = answering(message, { [calls[0]?.id ?? '']: 'blue' });
+    const resumed = await h.complete(base, withoutTools);
+    expect(resumed.status).toBe(HttpStatus.Ok);
+    expect(resumed.headers.get('x-run-id')).toBe(runId);
+    expect(systemOf(h.received[1])).toContain(line);
   });
 
   it("keeps the run's input: its question, then each resume's answers in turn", async () => {

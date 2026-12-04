@@ -1,4 +1,5 @@
 import {
+  type AgentLoopOptions,
   failedRun,
   type RunEventInput,
   RunEventKind,
@@ -43,6 +44,27 @@ const HANDED_BACK_REASON = 'handed back to the app';
  */
 function targetOf(targets: Readonly<Record<string, ToolTarget>>, name: string): ToolTarget | undefined {
   return Object.hasOwn(targets, name) ? targets[name] : undefined;
+}
+
+/**
+ * The loop's `artifacts` option, naming the app's artifact tool where the model is offered it.
+ *
+ * @param assignment - The stretch.
+ * @returns `{ artifacts: { tool } }`, or nothing when the app names no tool or the model is offered none by its name.
+ *
+ * @remarks
+ * An app tool that one of the agent's own tools answers is offered under the agent tool's name. Pruned across
+ * servers, that name differs, and the loop would refuse to start over a tool it can't find.
+ */
+function artifactsOf(assignment: RunAssignment): Pick<AgentLoopOptions, 'artifacts'> {
+  const { artifactTool } = assignment;
+  if (artifactTool === undefined) {
+    return {};
+  }
+  const offered = [...assignment.tools, ...assignment.appTools].some(
+    (tool) => tool.type === 'function' && tool.function.name === artifactTool,
+  );
+  return offered ? { artifacts: { tool: artifactTool } } : {};
 }
 
 /**
@@ -108,6 +130,7 @@ export async function executeRun(
       dispatch,
       // Every app tool call is handed back, a repeat included: only the app knows what it does.
       dedupeToolCalls: (call) => appNames.has(call.name) === false,
+      ...artifactsOf(assignment),
       signal: ports.signal,
       session: runId,
       onEvent,

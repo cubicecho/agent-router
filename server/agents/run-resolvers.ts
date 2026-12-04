@@ -49,6 +49,10 @@ const EVENT_TYPE_SDL = `
     usage: JSON
     "What a call produced, on artifact."
     link: JSON
+    "How the artifact came to be known, on artifact: detected or declared. Absent for a link, which the tool gave."
+    source: String
+    "What the last write did to the artifact's location, on a detected artifact: created, updated, moved or deleted."
+    action: String
     "The server's level, on server-log."
     level: String
     "What load_tools loaded, on its tool-result."

@@ -156,6 +156,8 @@ const agentCoreSchema = z.strictObject({
   progress: z.boolean().optional(),
   /** Narrows the agent's servers to these. Never widens them. */
   servers: z.array(z.string()).optional(),
+  /** The app tool the model records what it made with, which the run's loop tells it of and never calls itself. */
+  artifactTool: z.string().optional(),
 });
 
 /** The sampling settings a request sets for the agent's main model. */
@@ -192,6 +194,8 @@ export interface RunRequest {
   appParts: AppPart[] | null;
   /** `agent_core.servers`, the servers the app narrows the agent to. Null when absent. */
   servers: string[] | null;
+  /** `agent_core.artifactTool`, one of `appTools` by name. Null when absent. */
+  artifactTool: string | null;
   sampling: RequestSampling;
   stream: boolean;
   /** Whether a stream ends with a usage chunk. */
@@ -263,6 +267,26 @@ function parseField<T extends z.ZodType>(schema: T, value: unknown, param: strin
  */
 function textOf(content: z.infer<typeof textContent>): string {
   return typeof content === 'string' ? content : content.map((part) => part.text).join('');
+}
+
+/**
+ * Reads the app tool the model records what it made with.
+ *
+ * @param name - `agent_core.artifactTool`, as the schema read it.
+ * @param appTools - The request's app tools.
+ * @returns The name, or null when the request names none.
+ * @throws {@link RequestRefusal} For a name none of the app's tools has.
+ */
+function readArtifactTool(name: string | undefined, appTools: readonly AppTool[]): string | null {
+  if (name === undefined) {
+    return null;
+  }
+  const isAppTool = appTools.some((tool) => tool.function.name === name);
+  if (isAppTool === false) {
+    const field = `${AGENT_CORE_FIELD}.artifactTool`;
+    throw new RequestRefusal(field, `${field}: "${name}" is none of the app's tools.`);
+  }
+  return name;
 }
 
 /**
@@ -557,6 +581,7 @@ export function readRunRequest(sent: unknown, agent: ResolvedAgent, settings: Re
   }
   const options = parseField(agentCoreSchema.nullish(), body[AGENT_CORE_FIELD], AGENT_CORE_FIELD) ?? {};
   const appParts = readAppParts(options.prompt);
+  const artifactTool = readArtifactTool(options.artifactTool, appTools);
   const sampling = readSampling(body);
   const hasResponseFormat = body.response_format !== undefined && body.response_format !== null;
   if (hasResponseFormat) {
@@ -582,6 +607,7 @@ export function readRunRequest(sent: unknown, agent: ResolvedAgent, settings: Re
     systemText,
     appParts,
     servers: options.servers ?? null,
+    artifactTool,
     sampling,
     ...requestedStream(body),
     user,

@@ -66,6 +66,8 @@ export interface RunResume {
   handedBack: HandedBackCall[];
   /** The app's own tools, as the request that handed them back sent them. */
   appTools: Extract<NonNullable<AgentLoopOptions['hostTools']>[number], { type: 'function' }>[];
+  /** The app tool the model records what it made with. Absent on a run that waited before it was kept. */
+  artifactTool?: string | null;
   /** What on-demand discovery had loaded. */
   loaded: string[];
   /** The layers the run started with, which a resume keeps: the app's system messages and parts, as sent. */

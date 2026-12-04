@@ -275,6 +275,10 @@ describe('the agents endpoint', () => {
       [{ tool_choice: 'required' }, 'tool_choice'],
       [{ tools: [{ type: 'function', function: { name: 'ask user' } }] }, 'tools'],
       [{ tools: [{ type: 'function', function: { name: 'load_tools' } }] }, 'tools.0'],
+      [
+        { tools: [{ type: 'function', function: { name: 'ask_user' } }], agent_core: { artifactTool: 'record' } },
+        'agent_core.artifactTool',
+      ],
     ];
     for (const [extra, param] of cases) {
       const response = await h.complete(base, { model: 'helper', messages: [QUESTION], ...extra });
