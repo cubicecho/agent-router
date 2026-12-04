@@ -70,7 +70,7 @@ Select `id` whenever you select `online` or `localServers`. `local` is the built
 
 `models` is what a worker running its own loop listed in its last hello; empty on the standard loop. `offeredModels` is the catalog an agent picks its model from: each model, the workers that offer it, and whether one of them can take a run now. A provider's models are listed when the host can list them. A run's own `model` says what it called.
 
-Every agent of the workspace reaches all the worker's servers, as `<server>__<tool>`. A request narrows them with `agent_core.servers`.
+Every agent of the workspace reaches all the worker's servers, as `<server>__<tool>`. A request narrows them with `agent_core.servers`. A question one of them asks goes to whoever called the agent, as [on `/v1`](openai-endpoint.md#questions-a-tool-asks) or [on `/mcp`](mcp.md#questions-a-tool-asks).
 
 ## Turn one off
 

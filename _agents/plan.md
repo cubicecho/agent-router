@@ -130,8 +130,8 @@ hand-written fields, and its casl permissions. A host merges the finished schema
 
 - **`cancelRun` without a reason says "Cancelled by a person."** It named the person in ai-router, from the users
   table, which is the host's. A `people` lookup of a name would bring it back, if it is missed.
-- **Elicitation, the admin server, agents calling agents and workspace instances keep their tests in ai-router**, as
-  in step 3: they need its tools area.
+- **The admin server and workspace instances keep their tests in ai-router**, as in step 3: they need its tools area.
+  Elicitation and agents calling agents are tested here, the test host reaching the router's own `/mcp`.
 - **drizzle-graphql warns at build** that `workspaceKeys.hash` is excluded and required. Its inserts are reserved, so
   no generated insert exists; ai-router's build says the same.
 

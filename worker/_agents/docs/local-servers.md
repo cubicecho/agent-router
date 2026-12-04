@@ -1,6 +1,6 @@
 # Local servers: the tools a worker gives its runs
 
-A worker's runs reach its built-in `workdir` server and each MCP server the `WORKER_CONFIG` file names. This page covers that file, the environment and folder a server starts with, how tools are named, and what `workdir` offers.
+A worker's runs reach its built-in `workdir` server and each MCP server the `WORKER_CONFIG` file names. This page covers that file, the environment and folder a server starts with, how tools are named, questions a server asks, and what `workdir` offers.
 
 ## The WORKER_CONFIG file
 
@@ -61,6 +61,12 @@ When a server sends `notifications/tools/list_changed`, the worker lists its too
 The model sees `<server>__<tool>`, such as `files__read_file`. A character a function name may not hold becomes `_`, and a name past 64 characters is cut and ends in a hash. A call may take 15 minutes.
 
 Every agent of a workspace on the worker reaches all the worker's servers. A request can narrow them with `agent_core.servers`, a list of server names. A router's server of the same name is used in place of the worker's.
+
+## Questions a server asks
+
+The worker tells its servers it can answer questions in form mode (MCP elicitation). A question goes to the router and on to whoever called the agent: the app or client at the top, through every agent between. Their answer comes back to the server, or a decline when no one there can answer. The 15 minutes a call may take stop while a question waits.
+
+MCP doesn't say which call a question belongs to, so a server with two calls going at once has its questions declined.
 
 ## The built-in workdir server
 

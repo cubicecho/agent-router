@@ -119,6 +119,8 @@ if (outcome.ok === false) {
 console.log(outcome.finishReason, outcome.messages.at(-1)?.content);
 ```
 
+`RunPorts.elicit` is the router's side of a worker server's question, so a test's ports may leave it out. The worker program asks the router itself, from inside `options.dispatch`.
+
 Set the endpoint's `baseUrl` to exactly `http://models.ai-router.invalid/v1`, as the router's assignments do. `executeRun` hands `modelFetch` only to endpoints at that address, and the loop calls any other directly.
 
 ## Other things startWorker takes

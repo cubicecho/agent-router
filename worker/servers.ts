@@ -2,7 +2,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CallToolResultSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolResultSchema,
+  type ElicitRequest,
+  ElicitRequestSchema,
+  type ElicitResult,
+  ToolListChangedNotificationSchema,
+} from '@modelcontextprotocol/sdk/types.js';
 import { errorMessage } from '../server/core/error-message.ts';
 import { nameSchema } from '../server/core/names.ts';
 import type { LocalServer, LocalTool } from '../server/runner/protocol.ts';
@@ -19,6 +25,24 @@ export const LOCAL_ENV_ALLOWLIST: readonly string[] = Object.freeze(['PATH', 'HO
 
 /** The worker's name, as its local servers see their client. */
 const CLIENT_NAME = 'agent-router-worker';
+
+/** What the worker's servers are told it can do: answer a question in form mode, through the router. */
+const CLIENT_CAPABILITIES = { elicitation: { form: {} } };
+
+/** The longest delay `setTimeout` keeps; past it, a timer fires at once. */
+const LONGEST_TIMER_MS = 2_147_483_647;
+
+/** What a question gets when no one can answer it. */
+const DECLINED: ElicitResult = { action: 'decline' };
+
+/**
+ * Answers a question a local server asks during a call.
+ *
+ * @param params - The question, as MCP's `elicitation/create` sends it.
+ * @param options - `signal` aborts when the answer is no longer wanted.
+ * @returns The answer.
+ */
+export type LocalElicit = (params: ElicitRequest['params'], options: { signal: AbortSignal }) => Promise<ElicitResult>;
 
 /** The rule every local server's name is checked against: the router's own name rule. */
 const serverName = nameSchema('A local server name');
@@ -38,10 +62,18 @@ export interface LocalServers {
    * @param tool - The tool's own name.
    * @param args - What the model called it with.
    * @param signal - Aborted when the answer is no longer wanted.
+   * @param [onElicit] - Answers the server's questions during the call. Absent, each is declined. The call's time
+   * limit stops while one waits.
    * @returns What the tool said, as the model reads it.
-   * @throws When the server is unknown or the tool reports a failure: the model is told it.
+   * @throws When the server is unknown, the call takes too long, or the tool reports a failure: the model is told it.
    */
-  callTool(server: string, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string>;
+  callTool(
+    server: string,
+    tool: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+    onElicit?: LocalElicit,
+  ): Promise<string>;
   /**
    * Stops every server.
    *
@@ -70,10 +102,68 @@ export interface LocalServersOptions {
   workdir?: Partial<WorkdirSettings>;
 }
 
+/** A call to a local server's tool, until it answers. */
+interface CallInFlight {
+  onElicit: LocalElicit | undefined;
+  /** Stops the call's time limit while a question waits. */
+  deadline: PausableDeadline;
+}
+
 /** One started server. */
 interface Started {
   client: Client;
   tools: LocalTool[];
+  /** Its calls not yet answered: a question goes to the call, when only one is in flight. */
+  calls: Set<CallInFlight>;
+}
+
+/** A time limit that stops while something outside the call, such as a person answering, is waited on. */
+interface PausableDeadline {
+  /** Aborted once the time is up. */
+  signal: AbortSignal;
+  /** Stops the clock. Pauses nest: the clock runs again when every pause has resumed. */
+  pause(): void;
+  /** Starts the clock again, with the time that was left. */
+  resume(): void;
+  /** Stops the clock for good. */
+  stop(): void;
+}
+
+/**
+ * Starts a time limit that can stop while a question waits.
+ *
+ * @param limitMs - How long the call may run, its pauses left out.
+ * @param reason - What the call is aborted with when the time is up.
+ * @returns The deadline, running.
+ */
+function pausableDeadline(limitMs: number, reason: () => Error): PausableDeadline {
+  const expired = new AbortController();
+  let leftMs = limitMs;
+  let startedAt = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  let pauses = 0;
+  const run = (): void => {
+    startedAt = Date.now();
+    timer = setTimeout(() => expired.abort(reason()), leftMs);
+  };
+  run();
+  return {
+    signal: expired.signal,
+    pause: () => {
+      pauses += 1;
+      if (pauses === 1) {
+        clearTimeout(timer);
+        leftMs -= Date.now() - startedAt;
+      }
+    },
+    resume: () => {
+      pauses -= 1;
+      if (pauses === 0 && expired.signal.aborted === false) {
+        run();
+      }
+    },
+    stop: () => clearTimeout(timer),
+  };
 }
 
 /**
@@ -167,8 +257,24 @@ export async function startLocalServers(
   const started = new Map<string, Started>();
 
   const connect = async (name: string, transport: Transport): Promise<void> => {
-    const client = new Client({ name: CLIENT_NAME, version: workerVersion() });
-    const entry: Started = { client, tools: [] };
+    const client = new Client({ name: CLIENT_NAME, version: workerVersion() }, { capabilities: CLIENT_CAPABILITIES });
+    const entry: Started = { client, tools: [], calls: new Set() };
+    client.setRequestHandler(ElicitRequestSchema, async (question, extra) => {
+      // MCP doesn't say which call a question is for, so only a server with one call in flight can be answered.
+      const [only, ...others] = [...entry.calls];
+      const onElicit = others.length === 0 ? only?.onElicit : undefined;
+      if (only === undefined || onElicit === undefined) {
+        return DECLINED;
+      }
+      only.deadline.pause();
+      try {
+        return await onElicit(question.params, { signal: extra.signal });
+      } catch {
+        return DECLINED;
+      } finally {
+        only.deadline.resume();
+      }
+    });
     client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
       try {
         entry.tools = await listTools(client, settings.localStartTimeoutMs);
@@ -211,16 +317,28 @@ export async function startLocalServers(
 
   return {
     listing: () => [...started].map(([name, { tools }]) => ({ name, tools })),
-    callTool: async (server, tool, args, signal) => {
+    callTool: async (server, tool, args, signal, onElicit) => {
       const entry = started.get(server);
       if (entry === undefined) {
         throw new Error(`This worker has no local server named "${server}".`);
       }
-      const result = await entry.client.request(
-        { method: 'tools/call', params: { name: tool, arguments: args } },
-        CallToolResultSchema,
-        { signal, timeout: settings.localToolTimeoutMs },
+      const limitMs = settings.localToolTimeoutMs;
+      const deadline = pausableDeadline(
+        limitMs,
+        () => new Error(`"${tool}" on the local server "${server}" took longer than ${limitMs} ms.`),
       );
+      const call: CallInFlight = { onElicit, deadline };
+      entry.calls.add(call);
+      // The deadline is the call's time limit, so the SDK's own, which can't stop for a question, never fires.
+      const result = await entry.client
+        .request({ method: 'tools/call', params: { name: tool, arguments: args } }, CallToolResultSchema, {
+          signal: AbortSignal.any([signal, deadline.signal]),
+          timeout: LONGEST_TIMER_MS,
+        })
+        .finally(() => {
+          deadline.stop();
+          entry.calls.delete(call);
+        });
       if (isToolError(result)) {
         throw new Error(toolResultText(result));
       }

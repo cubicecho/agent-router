@@ -1,4 +1,11 @@
-import type { AgentLoopOptions, AgentLoopResult, RunEvent, RunEventInput } from '@cubicecho/agent-core';
+import type {
+  AgentLoopOptions,
+  AgentLoopResult,
+  ElicitAnswer,
+  ElicitParams,
+  RunEvent,
+  RunEventInput,
+} from '@cubicecho/agent-core';
 import type { ResolvedAgent } from '@cubicecho/agent-core/spec';
 
 /** A tool the router calls for the run: one of a server's tools, through the run's workspace instance. */
@@ -99,6 +106,15 @@ export interface RunPorts {
     args: Record<string, unknown>,
     options: ToolCallOptions,
   ): Promise<string>;
+  /**
+   * Asks whoever the run answers to a question one of the worker's own servers put during a call: the app or client at
+   * the top, through every agent between. Absent, the question is declined.
+   *
+   * @param params - The question, as MCP's `elicitation/create` sends it.
+   * @param options - The call it was asked during, and its signal.
+   * @returns The answer, or a decline when no one can answer.
+   */
+  elicit?(params: ElicitParams, options: ToolCallOptions): Promise<ElicitAnswer>;
   /**
    * Tells the router one of the loop's events.
    *

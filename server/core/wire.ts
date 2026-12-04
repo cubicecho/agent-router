@@ -56,7 +56,19 @@ export const AGENT_DEPTH_META_KEY = 'cubicecho.com/agent-depth';
 export const RUN_EVENT_META_KEY = 'cubicecho.com/run-event';
 
 /**
- * The `_meta` key a tool call says its caller can answer a server's questions under. `/mcp` is stateless, so it can't
- * read that from the caller's `initialize`.
+ * The `_meta` key every request names its client's capabilities under, as MCP's 2026-07-28 revision has it. `/mcp` is
+ * stateless, so a caller says on each call whether it can answer a server's questions, and in which modes.
+ */
+export const CLIENT_CAPABILITIES_META_KEY = 'io.modelcontextprotocol/clientCapabilities';
+
+/**
+ * The `_meta` key a tool call said its caller can answer a server's questions under, in form mode, before MCP named
+ * {@link CLIENT_CAPABILITIES_META_KEY}.
+ *
+ * @deprecated Read until ai-router's tools area sends the spec's key; send {@link CLIENT_CAPABILITIES_META_KEY}.
  */
 export const CAN_ELICIT_META_KEY = 'cubicecho.com/can-elicit';
+
+/** The ways a server may ask a question: a form the client fills in, or a URL it opens. */
+export const ElicitMode = { Form: 'form', Url: 'url' } as const;
+export type ElicitMode = (typeof ElicitMode)[keyof typeof ElicitMode];

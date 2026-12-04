@@ -4,12 +4,18 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import {
   CallToolResultSchema,
   CreateTaskResultSchema,
+  ElicitRequestSchema,
   RELATED_TASK_META_KEY,
 } from '@modelcontextprotocol/sdk/types.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isRecord } from '../../server/core/is-record.ts';
-import { HttpStatus, RUN_EVENT_META_KEY } from '../../server/core/wire.ts';
+import {
+  CAN_ELICIT_META_KEY,
+  CLIENT_CAPABILITIES_META_KEY,
+  HttpStatus,
+  RUN_EVENT_META_KEY,
+} from '../../server/core/wire.ts';
 import { RunStatus, runs } from '../../server/db/tables/runs.ts';
 import { createWorkspaceWithKey } from '../helpers.ts';
 import { ECHO, lastMessage, QUESTION, sentMessages, until, useRunHarness } from './run-harness.ts';
@@ -36,7 +42,8 @@ afterEach(async () => {
  * @returns The connected client.
  */
 async function connect(base: string, secret = h.keySecret): Promise<Client> {
-  const client = new Client({ name: 'test', version: '1.0.0' });
+  // It can answer questions, as a client says at initialize; /mcp is stateless, so only a call's `_meta` counts.
+  const client = new Client({ name: 'test', version: '1.0.0' }, { capabilities: { elicitation: { form: {} } } });
   const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
     requestInit: { headers: { authorization: `Bearer ${secret}` } },
   });
@@ -55,6 +62,57 @@ function textOf(result: Awaited<ReturnType<Client['callTool']>>): string {
   const [first] = Array.isArray(result.content) ? result.content : [];
   return first?.type === 'text' ? first.text : '';
 }
+
+/** The fixture's tool that asks, as the model calls it. */
+const ASK = 'fix_ture__ask';
+
+describe('/mcp, when a server behind the agent asks a question', () => {
+  /**
+   * Calls the agent, whose model calls the asking tool, with the client answering every question with a code.
+   *
+   * @param meta - The call's `_meta`.
+   * @returns What the agent answered, and the questions the client was asked.
+   */
+  const callAsking = async (meta: Record<string, unknown>): Promise<{ text: string; asked: string[] }> => {
+    const { base } = await h.startRouter();
+    h.script = (body) => {
+      const last = lastMessage(body);
+      return last.role === 'tool' ? { content: `The tool said: ${last.content}` } : { call: { name: ASK, args: {} } };
+    };
+    const client = await connect(base);
+    const asked: string[] = [];
+    client.setRequestHandler(ElicitRequestSchema, (question) => {
+      asked.push(question.params.message);
+      return { action: 'accept', content: { code: '42' } };
+    });
+    const result = await client.callTool({ name: 'helper', arguments: { message: 'open it' }, _meta: meta });
+    return { text: textOf(result), asked };
+  };
+
+  it("asks a client that names elicitation in the spec's capabilities", async () => {
+    const { text, asked } = await callAsking({ [CLIENT_CAPABILITIES_META_KEY]: { elicitation: {} } });
+    expect(asked).toEqual(['What is the code?']);
+    expect(text).toBe('The tool said: got 42');
+  });
+
+  it('declines for a client that names no capabilities on the call', async () => {
+    const { text, asked } = await callAsking({});
+    expect(asked).toEqual([]);
+    expect(text).toBe('The tool said: decline');
+  });
+
+  it('declines a form question for a client that answers only in url mode', async () => {
+    const { text, asked } = await callAsking({ [CLIENT_CAPABILITIES_META_KEY]: { elicitation: { url: {} } } });
+    expect(asked).toEqual([]);
+    expect(text).toBe('The tool said: decline');
+  });
+
+  it('still asks a caller that sends the older can-elicit flag', async () => {
+    const { text, asked } = await callAsking({ [CAN_ELICIT_META_KEY]: true });
+    expect(asked).toEqual(['What is the code?']);
+    expect(text).toBe('The tool said: got 42');
+  });
+});
 
 describe('/mcp', () => {
   it("lists the agents the key's workspace may run as tools, and refuses no key", async () => {

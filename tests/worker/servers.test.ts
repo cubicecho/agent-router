@@ -84,4 +84,58 @@ describe('the local servers', () => {
       'no local server named "nowhere"',
     );
   });
+
+  describe("a server's question during a call", () => {
+    beforeEach(async () => {
+      servers = await startLocalServers({
+        root,
+        onChange: () => undefined,
+        servers: { fixture: { command: process.execPath, args: [FIXTURE] } },
+      });
+    });
+
+    it('goes to the call, and its answer back to the tool', async () => {
+      const asked: string[] = [];
+      const said = await servers?.callTool('fixture', 'ask', {}, AbortSignal.timeout(LONG), async (params) => {
+        asked.push(params.message);
+        return { action: 'accept', content: { code: '42' } };
+      });
+      expect(asked).toEqual(['What is the code?']);
+      expect(said).toBe('got 42');
+    });
+
+    it('is declined for a call that has no one to ask', async () => {
+      await expect(servers?.callTool('fixture', 'ask', {}, AbortSignal.timeout(LONG))).resolves.toBe('decline');
+    });
+
+    it('is declined while two calls are in flight, since MCP does not say which asked', async () => {
+      const onElicit = vi.fn(async () => ({ action: 'accept' as const, content: { code: '42' } }));
+      const [asking, sleeping] = await Promise.all([
+        servers?.callTool('fixture', 'ask', {}, AbortSignal.timeout(LONG), onElicit),
+        servers?.callTool('fixture', 'sleep', { ms: 500 }, AbortSignal.timeout(LONG), onElicit),
+      ]);
+      expect(asking).toBe('decline');
+      expect(sleeping).toBe('slept');
+      expect(onElicit).not.toHaveBeenCalled();
+    });
+
+    it("stops the call's time limit while the question waits", async () => {
+      await servers?.close();
+      const limitMs = 300;
+      servers = await startLocalServers(
+        { root, onChange: () => undefined, servers: { fixture: { command: process.execPath, args: [FIXTURE] } } },
+        { localToolTimeoutMs: limitMs },
+      );
+      const slowAnswer = async () => {
+        await new Promise((resolve) => setTimeout(resolve, limitMs * 2));
+        return { action: 'accept' as const, content: { code: 'late' } };
+      };
+      await expect(servers.callTool('fixture', 'ask', {}, AbortSignal.timeout(LONG), slowAnswer)).resolves.toBe(
+        'got late',
+      );
+      await expect(
+        servers.callTool('fixture', 'sleep', { ms: limitMs * 2 }, AbortSignal.timeout(LONG)),
+      ).rejects.toThrow(`took longer than ${limitMs} ms`);
+    });
+  });
 });

@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { type RunEventInput, stamp } from '@cubicecho/agent-core';
+import { type ElicitRequest, type ElicitResult, ElicitResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { WORKER_DEFAULTS, type WorkerSettings } from '../server/core/defaults.ts';
 import { errorMessage } from '../server/core/error-message.ts';
@@ -21,6 +22,9 @@ import {
 } from '../server/runner/protocol.ts';
 import { WORKER_PROGRAM_DEFAULTS, type WorkerProgramSettings } from './defaults.ts';
 import type { LocalServers } from './servers.ts';
+
+/** What a question gets when the router can't be asked. */
+const DECLINED: ElicitResult = { action: 'decline' };
 
 /** Why a run ended when a door answered 404: the router no longer runs it on this worker. */
 export const RUN_DROPPED = 'the router dropped this run';
@@ -263,6 +267,30 @@ export function createRunHost(
       const isDropped = response.status === HttpStatus.NotFound && (await isRunNotFound(response.clone()));
       return isDropped ? checked(response) : response;
     };
+    /**
+     * Puts a local server's question to whoever the run answers to, through the router's questions door.
+     *
+     * @param call - The model's call the server was answering.
+     * @param params - The question.
+     * @param signal - Aborted when the answer is no longer wanted.
+     * @returns The answer, or a decline when the router can't be asked or its answer doesn't read.
+     */
+    const ask = async (
+      call: ToolCallOptions['call'],
+      params: ElicitRequest['params'],
+      signal: AbortSignal,
+    ): Promise<ElicitResult> => {
+      try {
+        const response = await checked(
+          await post(runId, WorkerDoor.Elicit, { call, params }, AbortSignal.any([signal, runSignal])),
+        );
+        const answer = response.ok ? ElicitResultSchema.safeParse(await response.json()) : null;
+        return answer?.success ? answer.data : DECLINED;
+      } catch (error) {
+        console.warn(`[worker] could not ask run ${runId}'s question: ${errorMessage(error)}`);
+        return DECLINED;
+      }
+    };
     return {
       modelFetch,
       callRouterTool: async (server, tool, args, { call, signal }) => {
@@ -280,8 +308,12 @@ export function createRunHost(
       ...(local === undefined
         ? {}
         : {
-            callLocalTool: (server: string, tool: string, args: Record<string, unknown>, { signal }: ToolCallOptions) =>
-              local.callTool(server, tool, args, signal),
+            callLocalTool: (
+              server: string,
+              tool: string,
+              args: Record<string, unknown>,
+              { call, signal }: ToolCallOptions,
+            ) => local.callTool(server, tool, args, signal, (params, asked) => ask(call, params, asked.signal)),
           }),
       publish: (event) => {
         events.push(event);
