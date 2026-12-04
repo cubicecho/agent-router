@@ -82,6 +82,8 @@ for (;;) {
 - Answer every call of the last answer at once, under the ids it gave.
 - The agent decides when it calls a tool: `tool_choice` may only be `auto`. At most 128 tools.
 - An app tool with the name of one of the agent's own is left out and named in `X-AI-Router-Pruned-Tools`. The agent's answers it.
+- `agent_core.artifactTool` names the app tool the agent records what it made with, such as an app's `record_artifact`. The run's loop tells the model of it and never calls it itself. It must be one of the request's `tools`, and a resume without `tools` keeps the run's.
+- What the run made comes back as `artifact` events. One a tool linked has `link`. One the loop read off a write has `source: "detected"` and `action` (`created`, `updated`, `moved`, `deleted`), and one an app's answer named has `source: "declared"`.
 
 ## Questions a tool asks
 
@@ -108,6 +110,7 @@ Send `Idempotency-Key` (up to 255 characters). A repeat with the same body answe
 | `agent_core.prompt` | stacks the app's named parts, as the agent's parts allow |
 | `agent_core.servers` | narrows the run to these tool servers, and never adds one |
 | `agent_core.progress` | sends the run's events |
+| `agent_core.artifactTool` | tells the agent which app tool records what it made |
 | `n` above 1, `functions`, `function_call`, `stream_options` other than `include_usage`, `ai_router`, a field the agent locks | refuses with 400 naming the field |
 
 A body is at most 8 MB. A field sent as null counts as not sent.

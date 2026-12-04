@@ -60,6 +60,11 @@ export interface RunAssignment {
   targets: Record<string, ToolTarget>;
   /** The app's tools this stretch hands back. */
   appTools: AppToolDefinition[];
+  /**
+   * The app tool the model records what it made with, which the loop tells it of and never calls itself. Absent when
+   * the app names none.
+   */
+  artifactTool?: string;
 }
 
 /** How a call to a tool is made, besides its arguments. */
