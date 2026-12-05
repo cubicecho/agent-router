@@ -1,3 +1,13 @@
+# [0.15.0](https://github.com/cubicecho/agent-router/compare/v0.14.0...v0.15.0) (2026-12-05)
+
+### Bug Fixes
+
+* **mcp:** refuse bad calls and task requests with their JSON-RPC codes again ([8612d85](https://github.com/cubicecho/agent-router/commit/8612d85182197b945027df14bebb02d6c656efbe))
+
+### Features
+
+* **mcp:** ask for the session through the com.cubicecho/session extension ([62a5bce](https://github.com/cubicecho/agent-router/commit/62a5bcee0c6cdccbb25fb81e35d844438bf5c8be)), closes [cubicecho/mcp#3](https://github.com/cubicecho/mcp/issues/3)
+
 # [0.14.0](https://github.com/cubicecho/agent-router/compare/v0.13.0...v0.14.0) (2026-12-05)
 
 ### Features
