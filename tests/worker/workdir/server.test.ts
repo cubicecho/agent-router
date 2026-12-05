@@ -1,8 +1,7 @@
 import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { WORKDIR_DEFAULTS, type WorkdirSettings } from '../../../worker/defaults.ts';
 import type { GitResult, GitRunner, GitRunOptions } from '../../../worker/workdir/git.ts';
 import { createWorkdirServer } from '../../../worker/workdir/server.ts';
@@ -61,7 +60,8 @@ interface Harness {
 }
 
 /**
- * Connects a client to a workdir server over the SDK's in-memory transport.
+ * Connects a client to a workdir server over the SDK's in-memory transport, on the 2025 handshake, as the worker
+ * program connects it: `workdir` is only ever served in process.
  *
  * @param root - The server's root.
  * @param git - The runner it uses.
@@ -76,8 +76,7 @@ async function connect(root: string, git: GitRunner, overrides: Partial<WorkdirS
   await client.connect(clientEnd);
   const call: Harness['call'] = async (name, args) => {
     const result = await client.callTool({ name, arguments: args });
-    const blocks = Array.isArray(result.content) ? result.content : [];
-    const text = blocks.map((block: { text?: string }) => block.text ?? '').join('');
+    const text = result.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
     return { isError: result.isError === true, text };
   };
   return { call, close: () => client.close() };

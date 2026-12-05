@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { type RunEventInput, stamp } from '@cubicecho/agent-core';
-import { type ElicitRequest, type ElicitResult, ElicitResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { type ElicitRequest, type ElicitResult, specTypeSchemas } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { WORKER_DEFAULTS, type WorkerSettings } from '../server/core/defaults.ts';
 import { errorMessage } from '../server/core/error-message.ts';
@@ -284,8 +284,8 @@ export function createRunHost(
         const response = await checked(
           await post(runId, WorkerDoor.Elicit, { call, params }, AbortSignal.any([signal, runSignal])),
         );
-        const answer = response.ok ? ElicitResultSchema.safeParse(await response.json()) : null;
-        return answer?.success ? answer.data : DECLINED;
+        const answer = response.ok ? specTypeSchemas.ElicitResult['~standard'].validate(await response.json()) : null;
+        return answer !== null && answer.issues === undefined ? answer.value : DECLINED;
       } catch (error) {
         console.warn(`[worker] could not ask run ${runId}'s question: ${errorMessage(error)}`);
         return DECLINED;

@@ -15,12 +15,7 @@ import {
   type StackWarning,
 } from '@cubicecho/agent-core';
 import type { ResolvedAgent } from '@cubicecho/agent-core/spec';
-import {
-  type CallToolResult,
-  type ElicitRequest,
-  ElicitRequestParamsSchema,
-  type ElicitResult,
-} from '@modelcontextprotocol/sdk/types.js';
+import { type CallToolResult, type ElicitRequest, type ElicitResult, isSpecType } from '@cubicecho/mcp-host';
 import { and, arrayOverlaps, desc, eq, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { RUN_DEFAULTS, type RunSettings } from '../core/defaults.ts';
@@ -1111,11 +1106,10 @@ export function createRunService({
     // A worker's own server asks through here; one that sent a question MCP can't read is declined.
     const elicit: NonNullable<RunPorts['elicit']> = async (params, { call, signal }) => {
       const onElicit = askFor(call);
-      const question = ElicitRequestParamsSchema.safeParse(params);
-      if (onElicit === undefined || question.success === false) {
+      if (onElicit === undefined || isSpecType.ElicitRequestParams(params) === false) {
         return DECLINED;
       }
-      return onElicit(question.data, { signal });
+      return onElicit(params, { signal });
     };
     const callRouterTool: RunPorts['callRouterTool'] = async (serverId, tool, args, { call, signal }) => {
       const nestedSeqs = new Map<string, number>();
