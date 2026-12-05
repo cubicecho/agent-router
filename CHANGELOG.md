@@ -1,3 +1,17 @@
+# [0.14.0](https://github.com/cubicecho/agent-router/compare/v0.13.0...v0.14.0) (2026-12-05)
+
+### Features
+
+* **mcp:** serve /mcp on MCP SDK v2 for both protocol eras, on server-kit 0.20 ([88e096a](https://github.com/cubicecho/agent-router/commit/88e096ad7bc1872ceeac229930745da24b9aa7f6)), closes [#29](https://github.com/cubicecho/agent-router/issues/29)
+
+### BREAKING CHANGES
+
+* **mcp:** an unknown agent, an empty message and the task
+  methods' refusals (no such task, an ended task, a bad cursor, a waiting
+  run) were JSON-RPC -32602/-32600 errors and are now -32603 with the same
+  message, since mcp-host 1.0 exports no ProtocolError. They return to
+  -32602 with mcp-host 1.1.
+
 # [0.13.0](https://github.com/cubicecho/agent-router/compare/v0.12.0...v0.13.0) (2026-12-05)
 
 ### Features
