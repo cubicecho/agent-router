@@ -1,3 +1,9 @@
+# [0.13.0](https://github.com/cubicecho/agent-router/compare/v0.12.0...v0.13.0) (2026-12-05)
+
+### Features
+
+* **mcp:** file a call under the session its _meta names ([dc8d15a](https://github.com/cubicecho/agent-router/commit/dc8d15a8075799a4ea623526d1e398e7a1255bb1)), closes [cubicecho/mcp#3](https://github.com/cubicecho/mcp/issues/3)
+
 # [0.12.0](https://github.com/cubicecho/agent-router/compare/v0.11.1...v0.12.0) (2026-12-04)
 
 ### Features
