@@ -36,6 +36,12 @@ export interface RunToolCall {
   signal?: AbortSignal;
   /** How many agents deep an agent the call starts would be: the run's own depth, plus one. */
   depth: number;
+  /**
+   * The session the run belongs to (its conversation's key, else what the app sent as `X-Session-Id`), or null for a
+   * run sent without one. The host names it on the call as `_meta["com.cubicecho/session"]`, so a run the call starts
+   * groups under the same session.
+   */
+  session: string | null;
   /** Hears what the server says while the call runs. */
   onProgress?: (progress: ToolProgress) => void;
   /** Answers the server's questions. Absent, each is declined. */

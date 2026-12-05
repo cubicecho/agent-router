@@ -159,14 +159,18 @@ describe('the agents endpoint', () => {
 
   it('runs the agent: its model calls an MCP tool from the stub server, and the run answers and is recorded', async () => {
     const { base } = await h.startRouter();
-    const response = await h.complete(base, {
-      model: 'helper',
-      messages: [{ role: 'system', content: 'You are in task_server.' }, QUESTION],
-      agent_core: { prompt: [{ role: 'system', name: 'task', content: 'Say what the tool says.' }] },
-      temperature: 0.9,
-      top_k: 40,
-      user: 'household-a',
-    });
+    const response = await h.complete(
+      base,
+      {
+        model: 'helper',
+        messages: [{ role: 'system', content: 'You are in task_server.' }, QUESTION],
+        agent_core: { prompt: [{ role: 'system', name: 'task', content: 'Say what the tool says.' }] },
+        temperature: 0.9,
+        top_k: 40,
+        user: 'household-a',
+      },
+      { 'X-Session-Id': 'chat-7' },
+    );
     expect(response.status).toBe(HttpStatus.Ok);
     const runId = response.headers.get('x-run-id');
     expect(runId).toMatch(/^[0-9a-f-]{36}$/);
@@ -231,7 +235,15 @@ describe('the agents endpoint', () => {
         serverId: h.host.servers.get(SERVER)?.id,
         workspaceId: h.workspaceId,
         tool: 'echo',
-        run: { runId, agentId: h.agentId, agentName: 'helper', workspaceId: h.workspaceId, depth: 1 },
+        // The session goes with it, so a run the call starts groups with this one.
+        run: {
+          runId,
+          agentId: h.agentId,
+          agentName: 'helper',
+          workspaceId: h.workspaceId,
+          depth: 1,
+          session: 'chat-7',
+        },
       }),
     ]);
   });

@@ -1,5 +1,7 @@
+import { isRecord } from '../core/is-record.ts';
+import { SESSION_META_KEY } from '../core/wire.ts';
 import { SESSION_HEADER } from '../models/affinity.ts';
-import { readKeyHeader } from './conversation.ts';
+import { isUsableKey, readKeyHeader } from './conversation.ts';
 
 /**
  * Works out the session a run belongs to, which the runs screen groups its runs by.
@@ -15,4 +17,21 @@ import { readKeyHeader } from './conversation.ts';
  */
 export function readSessionKey(conversationKey: string | null, sessionHeader: string | undefined): string | null {
   return conversationKey ?? readKeyHeader(SESSION_HEADER, sessionHeader);
+}
+
+/**
+ * Reads the session a tool call says it was made in, from its `_meta`: an agent's run calling another agent through
+ * `/mcp` names its own, so both runs group under one session.
+ *
+ * @param meta - The call's `_meta`, as it arrived.
+ * @returns The key under `SESSION_META_KEY`, trimmed; null where none is named or it breaks the key rules.
+ *
+ * @remarks
+ * Unlike `X-Session-Id`, an unusable key is left out rather than refused: it is only a label, and the call is still
+ * one to answer.
+ */
+export function readSessionMeta(meta: unknown): string | null {
+  const named = isRecord(meta) ? meta[SESSION_META_KEY] : undefined;
+  const key = typeof named === 'string' ? named.trim() : '';
+  return isUsableKey(key) ? key : null;
 }

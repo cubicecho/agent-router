@@ -1127,6 +1127,7 @@ export function createRunService({
         workspaceId: workspace.id,
         signal,
         depth: input.depth + 1,
+        session: input.sessionKey,
         ...(onElicit === undefined ? {} : { onElicit }),
         onProgress: (progress) => {
           if (progress.event === undefined) {

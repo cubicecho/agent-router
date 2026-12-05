@@ -57,7 +57,7 @@ export interface ReceivedToolCall {
   tool: string;
   args: Record<string, unknown>;
   /** The run it was for, as the host would record its activity under. */
-  run: Pick<RunToolCall, 'agentId' | 'agentName' | 'runId' | 'workspaceId' | 'depth'> | undefined;
+  run: Pick<RunToolCall, 'agentId' | 'agentName' | 'runId' | 'workspaceId' | 'depth' | 'session'> | undefined;
 }
 
 /** An MCP server the host has, and how it is started. */
@@ -250,6 +250,7 @@ export class FakeHost {
               runId: run.runId,
               workspaceId: run.workspaceId,
               depth: run.depth,
+              session: run.session,
             };
       this.toolCalls.push({ serverId, workspaceId, tool, args, run: attributed });
       const callKey = randomUUID();

@@ -26,6 +26,17 @@ export interface Conversation {
 }
 
 /**
+ * Says whether a key an app names something by can be kept: 1 to `CONVERSATION_DEFAULTS.maxIdLength` printable
+ * characters, without spaces.
+ *
+ * @param key - The key, already trimmed.
+ * @returns True where it can.
+ */
+export function isUsableKey(key: string): boolean {
+  return key.length <= CONVERSATION_DEFAULTS.maxIdLength && KEY_PATTERN.test(key);
+}
+
+/**
  * Reads a key an app names something by in a header: a conversation, or a session.
  *
  * @param header - The header, for the refusal.
@@ -38,8 +49,7 @@ export function readKeyHeader(header: string, value: string | undefined): string
     return null;
   }
   const key = value.trim();
-  const isUsable = key.length <= CONVERSATION_DEFAULTS.maxIdLength && KEY_PATTERN.test(key);
-  if (isUsable === false) {
+  if (isUsableKey(key) === false) {
     throw new RequestRefusal(
       header,
       `${header}: send 1 to ${CONVERSATION_DEFAULTS.maxIdLength} printable characters, without spaces.`,

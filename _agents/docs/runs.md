@@ -25,7 +25,7 @@ The run's id is the `X-Run-Id` header of a `/v1` answer, or `_meta.runId` of an 
 
 ## Records
 
-A record holds `id`, `agent`, `agentId`, `revisionId`, `workspace`, `worker`, `conversation`, `session`, `status`, `input`, `user`, `startedAt`, `waitingSince`, `finishedAt`, `usage` and `error`. `worker` is `local` for a run inside the router. The answer's text isn't in it: it is in the `/v1` answer and the `output` events. Records are kept for 30 days.
+A record holds `id`, `agent`, `agentId`, `revisionId`, `workspace`, `worker`, `conversation`, `session`, `status`, `input`, `user`, `startedAt`, `waitingSince`, `finishedAt`, `usage` and `error`. `session` is the conversation's key, else `X-Session-Id` on `/v1` or `_meta["com.cubicecho/session"]` on `/mcp`. `worker` is `local` for a run inside the router. The answer's text isn't in it: it is in the `/v1` answer and the `output` events. Records are kept for 30 days.
 
 | `status` | Means |
 | --- | --- |
