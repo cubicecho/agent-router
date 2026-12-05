@@ -1,4 +1,4 @@
-import { MODERN_PROTOCOL_VERSION, ProtocolEra } from '@cubicecho/mcp-host';
+import { MODERN_PROTOCOL_VERSION, ProtocolEra, ProtocolErrorCode, SESSION_EXTENSION_ID } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import { checkMcpBudget } from '@cubicecho/server-kit/testing';
 import { type CallToolResult, Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -11,7 +11,6 @@ import {
   HttpStatus,
   RELATED_TASK_META_KEY,
   RUN_EVENT_META_KEY,
-  SESSION_META_KEY,
 } from '../../server/core/wire.ts';
 import { RunStatus, runs } from '../../server/db/tables/runs.ts';
 import { createWorkspaceWithKey } from '../helpers.ts';
@@ -196,24 +195,27 @@ describe.each(ERAS)('/mcp, %s era', (era) => {
     expect(sessions.map((row) => row.sessionKey)).toEqual(['chat', 'chat', null]);
   });
 
-  it('files a call under the session its _meta names, which a conversation overrides and a bad key does not set', async () => {
+  it('asks for the session extension, and files a call under the session it names, which a conversation overrides and a bad id does not set', async () => {
     const { base } = await h.startRouter();
     const client = await connect(base, era);
+    expect(client.getServerCapabilities()?.extensions).toMatchObject({ [SESSION_EXTENSION_ID]: {} });
     const call = (args: Record<string, unknown>, session: unknown) =>
-      client.callTool({ name: 'helper', arguments: args, _meta: { [SESSION_META_KEY]: session } });
-    await call({ message: 'one' }, '  outer-chat ');
-    await call({ message: 'two', conversation: 'chat' }, 'outer-chat');
-    await call({ message: 'three' }, 'has space');
+      client.callTool({ name: 'helper', arguments: args, _meta: { [SESSION_EXTENSION_ID]: session } });
+    await call({ message: 'one' }, { id: '  outer-chat ' });
+    await call({ message: 'two', conversation: 'chat' }, { id: 'outer-chat' });
+    await call({ message: 'three' }, { id: 'has space' });
+    await call({ message: 'four' }, 'outer-chat');
     const sessions = await h.db.select({ sessionKey: runs.sessionKey }).from(runs).orderBy(runs.startedAt);
-    expect(sessions.map((row) => row.sessionKey)).toEqual(['outer-chat', 'chat', null]);
+    expect(sessions.map((row) => row.sessionKey)).toEqual(['outer-chat', 'chat', null, null]);
   });
 
   it('refuses an agent the key may not run and a call with no message, and reports a failed run as an error', async () => {
     const { base } = await h.startRouter();
     const client = await connect(base, era);
-    await expect(client.callTool({ name: 'nobody', arguments: { message: 'hi' } })).rejects.toThrow(
-      'There is no agent named "nobody" for this key.',
-    );
+    await expect(client.callTool({ name: 'nobody', arguments: { message: 'hi' } })).rejects.toMatchObject({
+      code: ProtocolErrorCode.InvalidParams,
+      message: expect.stringContaining('There is no agent named "nobody" for this key.'),
+    });
     await expect(client.callTool({ name: 'helper', arguments: { message: ' ' } })).rejects.toThrow('message');
     expect(await h.db.select().from(runs)).toEqual([]);
 
