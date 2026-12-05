@@ -23,6 +23,7 @@ A worker's runs reach its built-in `workdir` server and each MCP server the `WOR
 
 - A server has either `command`, with optional `args`, `env` and `cwd`, or `url`, with optional `headers`. Any other key refuses the file.
 - A `command` server is started over stdio, as the worker's user, with no shell. A `url` server is reached over streamable HTTP.
+- A `url` server is asked for MCP 2026-07-28 first, and one that doesn't speak it is reached with the 2025 handshake. A `command` server is started with the 2025 handshake, which every stdio server answers.
 - A server's name holds lowercase letters, digits, `.`, `-` and `_`, starts with a letter or digit, and is at most 64 characters. `workdir` is taken.
 - Servers start once, with the worker. Restart the worker after editing the file.
 

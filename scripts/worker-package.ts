@@ -46,7 +46,7 @@ export const WORKER_PACKAGE = Object.freeze({
    * The packages the bundles leave as imports, installed beside them in the ranges this repo's `package.json` gives.
    * Everything else the worker loads is bundled in, or left out as unused.
    */
-  dependencies: ['@modelcontextprotocol/sdk', 'eventsource-parser', 'zod'],
+  dependencies: ['@cubicecho/mcp-host', '@modelcontextprotocol/client', 'eventsource-parser', 'zod'],
   /**
    * Left as imports too, but installed by the program that installs the package: its loop and its types are
    * agent-core's, so it must use the same copy.
@@ -85,8 +85,8 @@ export interface WorkerPackageFiles {
 /**
  * Names the package a bare specifier is from.
  *
- * @param specifier - Such as `@modelcontextprotocol/sdk/types.js` or `zod`.
- * @returns Such as `@modelcontextprotocol/sdk` or `zod`.
+ * @param specifier - Such as `@modelcontextprotocol/client/stdio` or `zod`.
+ * @returns Such as `@modelcontextprotocol/client` or `zod`.
  */
 export function packageOf(specifier: string): string {
   const parts = specifier.split('/');

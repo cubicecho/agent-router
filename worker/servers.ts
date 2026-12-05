@@ -1,14 +1,11 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
-  CallToolResultSchema,
+  Client,
   type ElicitRequest,
-  ElicitRequestSchema,
   type ElicitResult,
-  ToolListChangedNotificationSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+  InMemoryTransport,
+  StreamableHTTPClientTransport,
+  type Transport,
+} from '@modelcontextprotocol/client';
 import { errorMessage } from '../server/core/error-message.ts';
 import { nameSchema } from '../server/core/names.ts';
 import type { LocalServer, LocalTool } from '../server/runner/protocol.ts';
@@ -28,6 +25,13 @@ const CLIENT_NAME = 'agent-router-worker';
 
 /** What the worker's servers are told it can do: answer a question in form mode, through the router. */
 const CLIENT_CAPABILITIES = { elicitation: { form: {} } };
+
+/**
+ * How a `url` server's protocol era is settled: it is asked for 2026-07-28 first, and a 2025-era one falls back to
+ * the `initialize` handshake. A `command` server, and `workdir` in process, get the 2025 handshake straight away: a
+ * stdio server may never answer a request it doesn't know before `initialize`, which would stall its start.
+ */
+const HTTP_NEGOTIATION = { mode: 'auto' } as const;
 
 /** The longest delay `setTimeout` keeps; past it, a timer fires at once. */
 const LONGEST_TIMER_MS = 2_147_483_647;
@@ -254,49 +258,58 @@ export async function startLocalServers(
 ): Promise<LocalServers> {
   const { root, servers, onChange, baseEnv = process.env, git, workdir } = options;
   const settings = { ...WORKER_PROGRAM_DEFAULTS, ...overrides };
-  const started = new Map<string, Started>();
+  const running = new Map<string, Started>();
 
-  const connect = async (name: string, transport: Transport): Promise<void> => {
-    const client = new Client({ name: CLIENT_NAME, version: workerVersion() }, { capabilities: CLIENT_CAPABILITIES });
-    const entry: Started = { client, tools: [], calls: new Set() };
-    client.setRequestHandler(ElicitRequestSchema, async (question, extra) => {
+  const connect = async (name: string, transport: Transport, isHttp: boolean): Promise<void> => {
+    // Called only once connected, so `started` is set by then.
+    const refresh = async (): Promise<void> => {
+      try {
+        started.tools = await listTools(started.client, settings.localStartTimeoutMs);
+        onChange();
+      } catch (error) {
+        console.warn(`[worker] could not list "${name}"'s tools again: ${errorMessage(error)}`);
+      }
+    };
+    const client = new Client(
+      { name: CLIENT_NAME, version: workerVersion() },
+      {
+        capabilities: CLIENT_CAPABILITIES,
+        ...(isHttp ? { versionNegotiation: HTTP_NEGOTIATION } : {}),
+        // On either era: a 2025-era server's notification, or the listen stream a 2026-07-28 one is followed on.
+        listChanged: { tools: { autoRefresh: false, debounceMs: 0, onChanged: () => void refresh() } },
+      },
+    );
+    const started: Started = { client, tools: [], calls: new Set() };
+    client.setRequestHandler('elicitation/create', async (question, ctx) => {
       // MCP doesn't say which call a question is for, so only a server with one call in flight can be answered.
-      const [only, ...others] = [...entry.calls];
+      const [only, ...others] = [...started.calls];
       const onElicit = others.length === 0 ? only?.onElicit : undefined;
       if (only === undefined || onElicit === undefined) {
         return DECLINED;
       }
       only.deadline.pause();
       try {
-        return await onElicit(question.params, { signal: extra.signal });
+        return await onElicit(question.params, { signal: ctx.mcpReq.signal });
       } catch {
         return DECLINED;
       } finally {
         only.deadline.resume();
       }
     });
-    client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
-      try {
-        entry.tools = await listTools(client, settings.localStartTimeoutMs);
-        onChange();
-      } catch (error) {
-        console.warn(`[worker] could not list "${name}"'s tools again: ${errorMessage(error)}`);
-      }
-    });
     try {
       await client.connect(transport, { timeout: settings.localStartTimeoutMs });
-      entry.tools = await listTools(client, settings.localStartTimeoutMs);
+      started.tools = await listTools(client, settings.localStartTimeoutMs);
     } catch (error) {
       console.error(`[worker] leaving out the local server "${name}": it did not start: ${errorMessage(error)}`);
       await client.close().catch(() => undefined);
       return;
     }
-    started.set(name, entry);
+    running.set(name, started);
   };
 
   const [workdirSide, clientSide] = InMemoryTransport.createLinkedPair();
   await createWorkdirServer({ root, ...(git === undefined ? {} : { git }) }, workdir).connect(workdirSide);
-  await connect(WORKDIR_SERVER_NAME, clientSide);
+  await connect(WORKDIR_SERVER_NAME, clientSide, false);
 
   const configured = Object.entries(servers).filter(([name]) => {
     if (name === WORKDIR_SERVER_NAME) {
@@ -312,13 +325,15 @@ export async function startLocalServers(
     return true;
   });
   await Promise.all(
-    configured.map(([name, config]) => connect(name, transportFor(name, config, baseEnv, settings.localCloseGraceMs))),
+    configured.map(([name, config]) =>
+      connect(name, transportFor(name, config, baseEnv, settings.localCloseGraceMs), 'url' in config),
+    ),
   );
 
   return {
-    listing: () => [...started].map(([name, { tools }]) => ({ name, tools })),
+    listing: () => [...running].map(([name, { tools }]) => ({ name, tools })),
     callTool: async (server, tool, args, signal, onElicit) => {
-      const entry = started.get(server);
+      const entry = running.get(server);
       if (entry === undefined) {
         throw new Error(`This worker has no local server named "${server}".`);
       }
@@ -331,10 +346,10 @@ export async function startLocalServers(
       entry.calls.add(call);
       // The deadline is the call's time limit, so the SDK's own, which can't stop for a question, never fires.
       const result = await entry.client
-        .request({ method: 'tools/call', params: { name: tool, arguments: args } }, CallToolResultSchema, {
-          signal: AbortSignal.any([signal, deadline.signal]),
-          timeout: LONGEST_TIMER_MS,
-        })
+        .callTool(
+          { name: tool, arguments: args },
+          { signal: AbortSignal.any([signal, deadline.signal]), timeout: LONGEST_TIMER_MS },
+        )
         .finally(() => {
           deadline.stop();
           entry.calls.delete(call);
@@ -345,8 +360,8 @@ export async function startLocalServers(
       return toolResultContent(result);
     },
     close: async () => {
-      const clients = [...started.values()].map(({ client }) => client);
-      started.clear();
+      const clients = [...running.values()].map(({ client }) => client);
+      running.clear();
       await Promise.all(clients.map((client) => client.close().catch(() => undefined)));
     },
   };

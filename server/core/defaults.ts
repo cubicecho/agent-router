@@ -85,6 +85,11 @@ export interface RunSettings {
   /** How often `/mcp` asks a client to check a task, the run it started, when it polls rather than waits. */
   taskPollIntervalMs: number;
   /**
+   * How long a run `/mcp` asked a 2026-07-28 client a question for waits for the client to call again with its
+   * answer. Past it the run is cancelled, since no request is left to end it.
+   */
+  inputWaitMinutes: number;
+  /**
    * How deep agents may call agents through `/mcp`: a run an app started is 0, and each call to an agent one more.
    * A call past it is refused, so agents calling each other can't run on forever.
    */
@@ -112,6 +117,7 @@ export const RUN_DEFAULTS: Readonly<RunSettings> = Object.freeze({
   waitTimeoutHours: 24,
   expireEveryMinutes: 5,
   taskPollIntervalMs: 2_000,
+  inputWaitMinutes: 30,
   maxAgentDepth: 3,
 });
 

@@ -1,12 +1,13 @@
 import type { Runtime } from '@cubicecho/agent-core';
 import type { Router } from 'express';
 import type { GraphQLSchema } from 'graphql';
-import { createAgentMcpRoutes } from './agents/mcp.ts';
+import { createAgentMcpDoor } from './agents/mcp.ts';
 import { createAgentRoutes } from './agents/routes.ts';
 import { createRunService, type RunService } from './agents/run.ts';
 import { createRunRecordRoutes } from './agents/run-records.ts';
 import { upgradeStored } from './agents/upgrade.ts';
 import type { RunSettings, WorkerSettings } from './core/defaults.ts';
+import { errorMessage } from './core/error-message.ts';
 import { createOpenStreams } from './core/open-streams.ts';
 import type { DB } from './db/client.ts';
 import { createSnapshotHost, type SnapshotHost } from './db/snapshot.ts';
@@ -114,14 +115,19 @@ export async function createAgentRouter({
     ...(runtime === undefined ? {} : { runtime }),
   });
   const streams = createOpenStreams();
+  const mcp = createAgentMcpDoor({ db, snapshot, runs, models: ports.models, now });
   return {
     snapshot,
     runs,
-    endStreams: () => streams.endAll(),
+    endStreams: () => {
+      streams.endAll();
+      // The 2026-07-28 exchanges /mcp holds open end with the streams.
+      mcp.close().catch((error: unknown) => console.warn(`[mcp] could not end its exchanges: ${errorMessage(error)}`));
+    },
     schema: buildAgentRouterSchema({ db, ports }),
     routes: {
       v1: createAgentRoutes({ snapshot, runs, models: ports.models, overrides, now, streams }),
-      mcp: createAgentMcpRoutes({ db, snapshot, runs, models: ports.models, now }),
+      mcp: mcp.router,
       runs: createRunRecordRoutes({ db, snapshot, runs, overrides, now, streams }),
       workers: createWorkerRoutes({ snapshot, workers, streams }),
     },

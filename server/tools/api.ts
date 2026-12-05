@@ -1,5 +1,5 @@
 import type { RunEvent } from '@cubicecho/agent-core';
-import type { CallToolResult, ElicitRequest, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, ElicitRequest, ElicitResult } from '@cubicecho/mcp-host';
 
 /** One tool a server offers, as the host's tools area lists it. */
 export interface ServedTool {

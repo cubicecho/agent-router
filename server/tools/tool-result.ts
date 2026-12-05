@@ -1,4 +1,4 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult } from '@cubicecho/mcp-host';
 
 /** What a failed result that says nothing is reported as. */
 const SILENT_FAILURE = 'The tool reported an error and said nothing more.';

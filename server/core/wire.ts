@@ -59,6 +59,12 @@ export const AGENT_DEPTH_META_KEY = 'cubicecho.com/agent-depth';
  */
 export const SESSION_META_KEY = 'com.cubicecho/session';
 
+/**
+ * The `_meta` key that ties a message to the task it is about, in MCP's 2025-11-25 tasks. SDK 2 keeps parsing task
+ * vocabulary but no longer serves it, so `/mcp` names the key itself.
+ */
+export const RELATED_TASK_META_KEY = 'io.modelcontextprotocol/related-task';
+
 /** The `_meta` key a task's progress notification carries the run's `RunEvent` under. */
 export const RUN_EVENT_META_KEY = 'cubicecho.com/run-event';
 

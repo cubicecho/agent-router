@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { type CallToolResult, ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { ROUTER_DEFAULTS, type RouterSettings } from '../server/core/defaults.ts';
 import { isRecord } from '../server/core/is-record.ts';
 import {
@@ -261,13 +259,15 @@ export class FakeHost {
           ...(run === undefined ? {} : { [AGENT_DEPTH_META_KEY]: run.depth }),
           ...(run?.onElicit === undefined ? {} : { [CLIENT_CAPABILITIES_META_KEY]: { elicitation: { form: {} } } }),
         };
-        const result = await instance.client.callTool({ name: tool, arguments: args, _meta: meta }, undefined, {
-          ...(run?.signal === undefined ? {} : { signal: run.signal }),
-          ...(run?.onProgress === undefined
-            ? {}
-            : { onprogress: (progress) => run.onProgress?.({ message: progress.message ?? '' }) }),
-        });
-        return result as CallToolResult;
+        return await instance.client.callTool(
+          { name: tool, arguments: args, _meta: meta },
+          {
+            ...(run?.signal === undefined ? {} : { signal: run.signal }),
+            ...(run?.onProgress === undefined
+              ? {}
+              : { onprogress: (progress) => run.onProgress?.({ message: progress.message ?? '' }) }),
+          },
+        );
       } finally {
         instance.inFlight.delete(callKey);
       }
@@ -402,12 +402,21 @@ export class FakeHost {
     }
     const started = (async (): Promise<Instance> => {
       const inFlight = new Map<string, RunToolCall | undefined>();
-      const client = new Client({ name: 'test-host', version: '0.0.0' }, { capabilities: { elicitation: {} } });
-      client.setRequestHandler(ElicitRequestSchema, async (question, extra) => {
+      // An HTTP server, such as a router's /mcp, is asked for 2026-07-28 first; the stdio fixture speaks 2025's.
+      const client = new Client(
+        { name: 'test-host', version: '0.0.0' },
+        {
+          capabilities: { elicitation: {} },
+          ...(server.http === undefined ? {} : { versionNegotiation: { mode: 'auto' } }),
+        },
+      );
+      client.setRequestHandler('elicitation/create', async (question, ctx) => {
         // The only call in flight asks it, as the host's tools area matches it; otherwise it is declined.
         const [only, ...others] = [...inFlight.values()];
         const onElicit = others.length === 0 ? only?.onElicit : undefined;
-        return onElicit === undefined ? { action: 'decline' } : onElicit(question.params, { signal: extra.signal });
+        return onElicit === undefined
+          ? { action: 'decline' }
+          : onElicit(question.params, { signal: ctx.mcpReq.signal });
       });
       const transport =
         server.http === undefined

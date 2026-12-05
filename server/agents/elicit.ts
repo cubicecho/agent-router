@@ -1,5 +1,4 @@
-import type { ElicitRequest, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
-import { ElicitResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { type ElicitRequest, type ElicitResult, specTypeSchemas } from '@cubicecho/mcp-host';
 import { isRecord } from '../core/is-record.ts';
 
 /** The answer to a question that can't be put, or that nobody answered in time. */
@@ -13,8 +12,8 @@ export const DECLINED: ElicitResult = { action: 'decline' };
  */
 export function answerOf(content: string): ElicitResult {
   try {
-    const parsed = ElicitResultSchema.safeParse(JSON.parse(content));
-    return parsed.success ? parsed.data : DECLINED;
+    const checked = specTypeSchemas.ElicitResult['~standard'].validate(JSON.parse(content));
+    return checked.issues === undefined ? checked.value : DECLINED;
   } catch {
     return DECLINED;
   }

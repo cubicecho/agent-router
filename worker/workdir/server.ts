@@ -1,5 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { type CallToolResult, McpServer } from '@cubicecho/mcp-host';
 import { z } from 'zod';
 import { errorMessage } from '../../server/core/error-message.ts';
 import { WORKDIR_DEFAULTS, type WorkdirSettings } from '../defaults.ts';
@@ -55,11 +54,11 @@ export function createWorkdirServer(
       description:
         'Returns a work directory holding a checkout of a git repo, cloning it the first time. ' +
         'Answers JSON: { path, cloned, branch, head }.',
-      inputSchema: {
+      inputSchema: z.object({
         repo: z
           .string()
           .describe('`owner/name` on GitHub, an https clone URL, or an ssh one like `git@host:owner/name.git`.'),
-      },
+      }),
     },
     ({ repo }) =>
       answer(async () => {
@@ -82,7 +81,7 @@ export function createWorkdirServer(
       description:
         'Lists a directory under the work root: each entry with its type (file, dir, symlink, other) and size. ' +
         `Symlinks are not followed, and .git is never listed inside. Answers JSON with \`truncated\` when it held more than ${settings.maxEntries} entries.`,
-      inputSchema: {
+      inputSchema: z.object({
         path: z.string().describe('Relative to the work root, or absolute inside it.'),
         depth: z
           .number()
@@ -90,7 +89,7 @@ export function createWorkdirServer(
           .min(1)
           .optional()
           .describe(`Levels to list; 1 lists the directory's own entries. At most ${settings.maxDepth}.`),
-      },
+      }),
     },
     ({ path, depth = DEFAULT_LIST_DEPTH }) => answer(async () => listDir(await realRoot(root), path, depth, settings)),
   );
