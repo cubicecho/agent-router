@@ -1,5 +1,4 @@
-import { isRecord } from '../core/is-record.ts';
-import { SESSION_META_KEY } from '../core/wire.ts';
+import { type ServerContext, sessionOf } from '@cubicecho/mcp-host';
 import { SESSION_HEADER } from '../models/affinity.ts';
 import { isUsableKey, readKeyHeader } from './conversation.ts';
 
@@ -20,18 +19,18 @@ export function readSessionKey(conversationKey: string | null, sessionHeader: st
 }
 
 /**
- * Reads the session a tool call says it was made in, from its `_meta`: an agent's run calling another agent through
- * `/mcp` names its own, so both runs group under one session.
+ * Reads the session a tool call says it was made in, through the `com.cubicecho/session` extension `/mcp` installs:
+ * `_meta["com.cubicecho/session"] = { id }`. An agent's run calling another agent through `/mcp` names its own, so
+ * both runs group under one session.
  *
- * @param meta - The call's `_meta`, as it arrived.
- * @returns The key under `SESSION_META_KEY`, trimmed; null where none is named or it breaks the key rules.
+ * @param ctx - The call's request context.
+ * @returns The session's id, trimmed; null where none is named or it breaks the key rules.
  *
  * @remarks
  * Unlike `X-Session-Id`, an unusable key is left out rather than refused: it is only a label, and the call is still
  * one to answer.
  */
-export function readSessionMeta(meta: unknown): string | null {
-  const named = isRecord(meta) ? meta[SESSION_META_KEY] : undefined;
-  const key = typeof named === 'string' ? named.trim() : '';
-  return isUsableKey(key) ? key : null;
+export function readSessionMeta(ctx: ServerContext): string | null {
+  const id = sessionOf(ctx);
+  return id !== null && isUsableKey(id) ? id : null;
 }

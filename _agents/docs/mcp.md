@@ -30,7 +30,7 @@ Raise the client's request timeout, as above: an agent's run may take 30 minutes
 
 Each agent is a tool with its name. It takes `message`, and optionally `conversation`, a name of your choosing: later calls with the same one carry the conversation on. The result is the agent's text, with the run's id in `_meta.runId`. A run that failed or was cancelled is a result with `isError`. An agent the key may not run, or an empty `message`, is a JSON-RPC error.
 
-A call files its run under a session, which `GET /runs?session=` and `runSessions` group by: the `conversation`, else the key in `_meta["com.cubicecho/session"]`, else none. The `_meta` key is only a label, up to 255 printable characters without spaces; one that breaks those rules is ignored, not refused. A run the router starts names its own session on every tool call it makes, so an agent called through `/mcp` lands in its caller's session.
+A call files its run under a session, which `GET /runs?session=` and `runSessions` group by: the `conversation`, else the session the call names, else none. `/mcp` installs the `com.cubicecho/session` extension on both eras, so it advertises `capabilities.extensions["com.cubicecho/session"]`, and a client that sees it names the session as `_meta["com.cubicecho/session"] = { id }`. The id is only a label, up to 255 printable characters without spaces; one that breaks those rules, or isn't in that shape, is ignored, not refused. A run the router starts names its own session on every tool call it makes, so an agent called through `/mcp` lands in its caller's session.
 
 A call that asks for progress hears each turn and tool step. Ending the call's request, or disconnecting, cancels the run; a 2025-era client may also cancel with `notifications/cancelled`.
 

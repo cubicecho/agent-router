@@ -8,7 +8,9 @@ import {
   type McpHostHandler,
   McpServer,
   type NodeRequest,
+  SESSION_EXTENSION_ID,
   type ServerContext,
+  sessionExtension,
   type Tool,
 } from '@cubicecho/mcp-host';
 import {
@@ -119,6 +121,8 @@ interface AgentCall {
   args: unknown;
   /** The call's `_meta`, with the request's 2026-07-28 envelope keys put back. */
   meta: Record<string, unknown>;
+  /** The session the call names through the `com.cubicecho/session` extension, or null. */
+  session: string | null;
   progressToken: ProgressToken | undefined;
 }
 
@@ -233,7 +237,7 @@ function agentCallOf(params: { name: string; arguments?: unknown }, ctx: ServerC
   const meta: Record<string, unknown> = { ...ctx.mcpReq._meta, ...ctx.mcpReq.envelope };
   const token = meta.progressToken;
   const progressToken = typeof token === 'string' || typeof token === 'number' ? token : undefined;
-  return { name: params.name, args: params.arguments, meta, progressToken };
+  return { name: params.name, args: params.arguments, meta, session: readSessionMeta(ctx), progressToken };
 }
 
 /**
@@ -299,7 +303,7 @@ export function createAgentMcpDoor({ db, snapshot, runs, models, now = () => new
    * client as JSON-RPC's internal error with its message: mcp-host 1.0 exports no `ProtocolError` for invalid params.
    */
   const startCall = async (caller: WorkspaceCaller, call: AgentCall): Promise<StartedRun | CallToolResult> => {
-    const { name, args, meta } = call;
+    const { name, args, meta, session } = call;
     const depth = depthOf(meta);
     if (depth > RUN_DEFAULTS.maxAgentDepth) {
       return failed(
@@ -328,7 +332,7 @@ export function createAgentMcpDoor({ db, snapshot, runs, models, now = () => new
         agent,
         request,
         conversation,
-        sessionKey: key ?? readSessionMeta(meta),
+        sessionKey: key ?? session,
         idempotency: null,
         depth,
       });
@@ -452,7 +456,14 @@ export function createAgentMcpDoor({ db, snapshot, runs, models, now = () => new
   ): McpServer => {
     const mcp = new McpServer(
       { name: SERVER_NAME, version: version() },
-      { capabilities: { tools: { listChanged: false }, tasks: TASKS_CAPABILITY } },
+      // The session extension is declared by hand: this server is the SDK's own, not one mcp-host installs extensions on.
+      {
+        capabilities: {
+          tools: { listChanged: false },
+          tasks: TASKS_CAPABILITY,
+          extensions: { [SESSION_EXTENSION_ID]: {} },
+        },
+      },
     );
     const { server } = mcp;
     server.setRequestHandler('tools/list', () => ({
@@ -616,6 +627,8 @@ export function createAgentMcpDoor({ db, snapshot, runs, models, now = () => new
       version: version(),
       // Declared here, since a key-less `server/discover` registers nothing.
       capabilities: { tools: { listChanged: false } },
+      // Asks clients for the session a call belongs to, so a called agent's run groups with its caller's.
+      extensions: [sessionExtension],
       register: (mcp, { nodeRequest }) => {
         const caller = nodeRequest === undefined ? undefined : callers.get(nodeRequest);
         if (caller === undefined) {
