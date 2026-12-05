@@ -15,6 +15,7 @@ import {
   CLIENT_CAPABILITIES_META_KEY,
   HttpStatus,
   RUN_EVENT_META_KEY,
+  SESSION_META_KEY,
 } from '../../server/core/wire.ts';
 import { RunStatus, runs } from '../../server/db/tables/runs.ts';
 import { createWorkspaceWithKey } from '../helpers.ts';
@@ -169,6 +170,18 @@ describe('/mcp', () => {
     expect(textOf(alone)).toBe('heard 2: three');
     const sessions = await h.db.select({ sessionKey: runs.sessionKey }).from(runs).orderBy(runs.startedAt);
     expect(sessions.map((row) => row.sessionKey)).toEqual(['chat', 'chat', null]);
+  });
+
+  it('files a call under the session its _meta names, which a conversation overrides and a bad key does not set', async () => {
+    const { base } = await h.startRouter();
+    const client = await connect(base);
+    const call = (args: Record<string, unknown>, session: unknown) =>
+      client.callTool({ name: 'helper', arguments: args, _meta: { [SESSION_META_KEY]: session } });
+    await call({ message: 'one' }, '  outer-chat ');
+    await call({ message: 'two', conversation: 'chat' }, 'outer-chat');
+    await call({ message: 'three' }, 'has space');
+    const sessions = await h.db.select({ sessionKey: runs.sessionKey }).from(runs).orderBy(runs.startedAt);
+    expect(sessions.map((row) => row.sessionKey)).toEqual(['outer-chat', 'chat', null]);
   });
 
   it('refuses an agent the key may not run and a call with no message, and reports a failed run as an error', async () => {

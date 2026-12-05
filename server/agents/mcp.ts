@@ -41,6 +41,7 @@ import { McpQuestions } from './mcp-questions.ts';
 import { callResultOf, serveTasks, TASKS_CAPABILITY, taskOf } from './mcp-tasks.ts';
 import { RequestRefusal, readRunRequest } from './request.ts';
 import { RunConflict, type RunListener, type RunService, type StartedRun } from './run.ts';
+import { readSessionMeta } from './session.ts';
 import { APP_RUN_DEPTH, beginRun, type RunnableAgent, runnableAgent, runnableAgents } from './start.ts';
 
 /** What the door calls itself to an MCP client. */
@@ -239,7 +240,8 @@ export function createAgentMcpRoutes({ db, snapshot, runs, models, now = () => n
    * @param caller - The key's workspace.
    * @param name - The tool, which is the agent's name.
    * @param args - What the call sent.
-   * @param meta - The call's `_meta`, which names its depth when an agent's run made it.
+   * @param meta - The call's `_meta`, which names its depth and session when an agent's run made it. A `conversation`
+   *   argument wins over the session it names.
    * @returns The run, to execute, or why the call is refused, as a failed result.
    * @throws {@link McpError} For an agent the key may not run, or a call without a message.
    */
@@ -277,7 +279,7 @@ export function createAgentMcpRoutes({ db, snapshot, runs, models, now = () => n
         agent,
         request,
         conversation,
-        sessionKey: key,
+        sessionKey: key ?? readSessionMeta(meta),
         idempotency: null,
         depth,
       });
