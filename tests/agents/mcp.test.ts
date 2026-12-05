@@ -1,4 +1,4 @@
-import { MODERN_PROTOCOL_VERSION, ProtocolEra, SESSION_EXTENSION_ID } from '@cubicecho/mcp-host';
+import { MODERN_PROTOCOL_VERSION, ProtocolEra, ProtocolErrorCode, SESSION_EXTENSION_ID } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import { checkMcpBudget } from '@cubicecho/server-kit/testing';
 import { type CallToolResult, Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -212,9 +212,10 @@ describe.each(ERAS)('/mcp, %s era', (era) => {
   it('refuses an agent the key may not run and a call with no message, and reports a failed run as an error', async () => {
     const { base } = await h.startRouter();
     const client = await connect(base, era);
-    await expect(client.callTool({ name: 'nobody', arguments: { message: 'hi' } })).rejects.toThrow(
-      'There is no agent named "nobody" for this key.',
-    );
+    await expect(client.callTool({ name: 'nobody', arguments: { message: 'hi' } })).rejects.toMatchObject({
+      code: ProtocolErrorCode.InvalidParams,
+      message: expect.stringContaining('There is no agent named "nobody" for this key.'),
+    });
     await expect(client.callTool({ name: 'helper', arguments: { message: ' ' } })).rejects.toThrow('message');
     expect(await h.db.select().from(runs)).toEqual([]);
 

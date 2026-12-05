@@ -1,5 +1,5 @@
 import type { RunEvent } from '@cubicecho/agent-core';
-import type { CallToolResult, McpServer } from '@cubicecho/mcp-host';
+import { type CallToolResult, type McpServer, ProtocolError, ProtocolErrorCode } from '@cubicecho/mcp-host';
 import type { McpQuestions } from '@cubicecho/server-kit/mcp';
 import type { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { and, desc, eq } from 'drizzle-orm';
@@ -166,8 +166,8 @@ export interface TaskHandlerDeps {
  * already has a durable record and a live event stream, so they read those: `tasks/result` follows the run's events
  * as they happen.
  *
- * Failures are plain errors, which reach the client as JSON-RPC's internal error with their message: mcp-host 1.0
- * exports no `ProtocolError` to carry invalid params. Move them to `ProtocolError` with mcp-host 1.1.
+ * A refusal is a `ProtocolError`: invalid params for a task the key doesn't own, an ended task or a bad cursor, and an
+ * invalid request for a result a waiting run can't give yet.
  */
 export function serveTasks(
   server: LowLevelServer,
@@ -189,7 +189,7 @@ export function serveTasks(
           .where(and(eq(runs.id, taskId), eq(runs.workspaceId, caller.workspaceId)))
       : [];
     if (row === undefined) {
-      throw new Error(`There is no task ${taskId} for this key.`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `There is no task ${taskId} for this key.`);
     }
     return row;
   };
@@ -241,7 +241,7 @@ export function serveTasks(
     const ended = await ownRun(taskId);
     if (ended.status === RunStatus.Waiting) {
       // A /v1 run that handed calls back has no result yet, and only the app that started it can answer them.
-      throw new Error(`Task ${taskId}: ${WAITING_MESSAGE}`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidRequest, `Task ${taskId}: ${WAITING_MESSAGE}`);
     }
     const result = callResultOf({ ...ended, runId: ended.id });
     return { ...result, _meta: { ...result._meta, [RELATED_TASK_META_KEY]: { taskId } } };
@@ -251,7 +251,7 @@ export function serveTasks(
     const offset = Number(params?.cursor ?? 0);
     const isCursor = Number.isInteger(offset) && offset >= 0;
     if (isCursor === false) {
-      throw new Error('cursor: send the nextCursor a listing gave.');
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'cursor: send the nextCursor a listing gave.');
     }
     const pageSize = RUN_DEFAULTS.runPageSize;
     const rows = await db
@@ -271,7 +271,10 @@ export function serveTasks(
   server.setRequestHandler('tasks/cancel', { params: taskParamsSchema }, async (params) => {
     const run = await ownRun(params.taskId);
     if (isEnded(run.status)) {
-      throw new Error(`Task ${run.id} has ended (${TASK_STATUS[run.status]}).`);
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Task ${run.id} has ended (${TASK_STATUS[run.status]}).`,
+      );
     }
     const cancelled = await runService.cancel(run.id, APP_CANCELLED);
     return taskOf(cancelled ?? run);

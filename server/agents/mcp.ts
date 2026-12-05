@@ -8,6 +8,8 @@ import {
   type McpHostHandler,
   McpServer,
   type NodeRequest,
+  ProtocolError,
+  ProtocolErrorCode,
   SESSION_EXTENSION_ID,
   type ServerContext,
   sessionExtension,
@@ -299,8 +301,7 @@ export function createAgentMcpDoor({ db, snapshot, runs, models, now = () => new
    * @param call - The call. Its `_meta` names its depth and session when an agent's run made it; a `conversation`
    *   argument wins over the session it names.
    * @returns The run, to execute, or why the call is refused, as a failed result.
-   * @throws {Error} For an agent the key may not run, or a call without a message. A plain error, which reaches the
-   * client as JSON-RPC's internal error with its message: mcp-host 1.0 exports no `ProtocolError` for invalid params.
+   * @throws {ProtocolError} Invalid params, for an agent the key may not run or a call without a message.
    */
   const startCall = async (caller: WorkspaceCaller, call: AgentCall): Promise<StartedRun | CallToolResult> => {
     const { name, args, meta, session } = call;
@@ -314,12 +315,12 @@ export function createAgentMcpDoor({ db, snapshot, runs, models, now = () => new
     const workspace = current.workspaces.get(caller.workspaceId);
     const agent = runnableAgent(current.agents, caller.workspaceId, name);
     if (agent === null || workspace === undefined) {
-      throw new Error(`There is no agent named "${name}" for this key.`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `There is no agent named "${name}" for this key.`);
     }
     const fields: Record<string, unknown> = isRecord(args) ? args : {};
     const { message, conversation: conversationName } = fields;
     if (typeof message !== 'string' || message.trim() === '') {
-      throw new Error('message: say what to ask the agent.');
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'message: say what to ask the agent.');
     }
     const body = { model: agent.name, messages: [{ role: 'user', content: message }] };
     let started: Awaited<ReturnType<typeof beginRun>>;
@@ -413,7 +414,7 @@ export function createAgentMcpDoor({ db, snapshot, runs, models, now = () => new
    * @param [onElicit] - Holds a server's question for `tasks/result`, when the client can answer.
    * @returns The task, which is the run. SDK 2 types `tools/call`'s answer as a tool result, and gives one without
    * content an empty one on the wire, so it is written out here: a 2025-11-25 client reads the task beside it.
-   * @throws {Error} When the call is refused: there is no run to make a task of.
+   * @throws {ProtocolError} Invalid params, when the call is refused: there is no run to make a task of.
    */
   const callAgentAsTask = (
     started: StartedRun | CallToolResult,
@@ -422,7 +423,10 @@ export function createAgentMcpDoor({ db, snapshot, runs, models, now = () => new
   ): CreateTaskResult & CallToolResult => {
     if ('content' in started) {
       const [first] = started.content;
-      throw new Error(first?.type === 'text' ? first.text : 'The call was refused.');
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        first?.type === 'text' ? first.text : 'The call was refused.',
+      );
     }
     const { runId, startedAt } = started;
     if (progressToken !== undefined) {
