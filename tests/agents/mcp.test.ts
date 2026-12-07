@@ -6,7 +6,6 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isRecord } from '../../server/core/is-record.ts';
 import {
-  CAN_ELICIT_META_KEY,
   CLIENT_CAPABILITIES_META_KEY,
   HttpStatus,
   RELATED_TASK_META_KEY,
@@ -129,10 +128,10 @@ describe.each(ERAS)('/mcp, %s era, when a server behind the agent asks a questio
     expect(text).toBe('The tool said: decline');
   });
 
-  it('still asks a caller that sends the older can-elicit flag', async () => {
-    const { text, asked } = await callAsking({ [CAN_ELICIT_META_KEY]: true });
-    expect(asked).toEqual(['What is the code?']);
-    expect(text).toBe('The tool said: got 42');
+  it('declines for a caller that sends only the retired can-elicit flag', async () => {
+    const { text, asked } = await callAsking({ 'cubicecho.com/can-elicit': true }, false);
+    expect(asked).toEqual([]);
+    expect(text).toBe('The tool said: decline');
   });
 });
 

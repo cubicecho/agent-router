@@ -35,7 +35,6 @@ import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
 import {
   AGENT_DEPTH_META_KEY,
-  CAN_ELICIT_META_KEY,
   CLIENT_CAPABILITIES_META_KEY,
   ElicitMode,
   HttpStatus,
@@ -214,7 +213,7 @@ function elicitModesOf(meta: Record<string, unknown>): ElicitMode[] {
     const named = Object.values(ElicitMode).filter((mode) => isRecord(elicitation[mode]));
     return named.length === 0 ? [ElicitMode.Form] : named;
   }
-  return meta[CAN_ELICIT_META_KEY] === true ? [ElicitMode.Form] : [];
+  return [];
 }
 
 /**

@@ -1,9 +1,13 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createMcpHttpHandler, createMcpServer, ProtocolEra } from '@cubicecho/mcp-host';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCAL_ENV_ALLOWLIST, type LocalServers, startLocalServers } from '../../worker/servers.ts';
+import { registerFixtureTools } from '../tools/fixtures/fixture-tools.ts';
 
 /** The stdio fixture the tools tests use: its `env` tool reports what it was started with. */
 const FIXTURE = fileURLToPath(new URL('../tools/fixtures/stdio-server.ts', import.meta.url));
@@ -117,6 +121,45 @@ describe('the local servers', () => {
       expect(asking).toBe('decline');
       expect(sleeping).toBe('slept');
       expect(onElicit).not.toHaveBeenCalled();
+    });
+
+    it('goes to the call from a 2026-07-28 server, which asks in its input_required answer', async () => {
+      const eras: ProtocolEra[] = [];
+      const handler = createMcpHttpHandler(
+        createMcpServer({
+          name: 'fixture',
+          version: '1.0.0',
+          register: (server, request) => {
+            eras.push(request.era);
+            registerFixtureTools(server, request.era === ProtocolEra.Modern);
+          },
+        }),
+      );
+      const http: Server = createServer((req, res) => void handler(req, res));
+      await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+      try {
+        const { port } = http.address() as AddressInfo;
+        await servers?.close();
+        servers = await startLocalServers({
+          root,
+          onChange: () => undefined,
+          servers: { fixture: { url: `http://127.0.0.1:${port}/mcp` } },
+        });
+        const asked: string[] = [];
+        const said = await servers.callTool('fixture', 'ask', {}, AbortSignal.timeout(LONG), async (params) => {
+          asked.push(params.message);
+          return { action: 'accept', content: { code: '42' } };
+        });
+        expect(asked).toEqual(['What is the code?']);
+        expect(said).toBe('got 42');
+        expect(eras).toContain(ProtocolEra.Modern);
+        expect(eras).not.toContain(ProtocolEra.Legacy);
+      } finally {
+        await servers?.close();
+        servers = undefined;
+        await handler.close();
+        await new Promise((resolve) => http.close(resolve));
+      }
     });
 
     it("stops the call's time limit while the question waits", async () => {
