@@ -51,7 +51,7 @@ const result = await client.callTool({
 });
 ```
 
-`elicitation: {}` means form only. On a 2025 revision the question arrives as `elicitation/create` on the call's stream, or on `tasks/result` for a task, and your answer goes to the tool. A call that names no `elicitation`, or not the question's mode, has it declined, and the tool carries on. `_meta["cubicecho.com/can-elicit"]: true` still means form, until every host sends the spec's key.
+`elicitation: {}` means form only. On a 2025 revision the question arrives as `elicitation/create` on the call's stream, or on `tasks/result` for a task, and your answer goes to the tool. A call that names no `elicitation`, or not the question's mode, has it declined, and the tool carries on.
 
 ## Long calls as tasks
 
