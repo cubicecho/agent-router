@@ -72,16 +72,15 @@ union with the other packages'.
 
 ## GraphQL: one schema per package, merged by the host
 
-Each package builds and exports **its own complete GraphQL schema**: `drizzle-graphql` over its own tables, its
-hand-written fields, and its casl permissions. A host merges the finished schemas into the one it serves.
+Each package builds and exports its own complete GraphQL schema, and a host merges the finished schemas
+([decision 0004](decisions/0004-one-graphql-schema-per-package.md)).
 
 - This package's schema covers agents, revisions, runs, conversations, workers, workspaces, their agents, keys and
   per-agent switches.
 - Its resolvers read what they need from `AgentContext` (`server/core/context.ts`): the database, the snapshot host,
   the run service, the caller, and the request, whose abort stops a subscription. A host's context carries this and
   more.
-- **Its permissions travel with it.** They are applied inside `buildAgentRouterSchema`, so a host that stitches the
-  schema keeps them (`tests/graphql/merged.test.ts`). Nothing here is admin-only; people-only mutations are listed in
+- **Its permissions travel with it.** Nothing here is admin-only; people-only mutations are listed in
   `server/graphql/permissions.ts`, and a run reaches only `FIELD_GRANTS` by its roles, reading only this package's.
 - **Fields across packages go away** in the merged schema: `Workspace.serversAggregate`, a revision's, key's or
   worker's `creator` (`createdBy` stays, as a plain id), and filters through a workspace's servers. The host adds them
@@ -89,24 +88,12 @@ hand-written fields, and its casl permissions. A host merges the finished schema
 - **What the host's handler keeps:** Yoga, the operation's depth, alias and cost limits (server-kit's `useOperationLimits`), and the SSE transport of the
   subscription. This package caps only its list sizes, at server-kit's `OPERATION_LIMIT_DEFAULTS`.
 
-## Decisions (2026-11-25)
+## Decisions
 
-1. **agent-router owns workspaces,** `workspace_agents`, `workspace_keys`, a workspace's worker and the per-agent
-   switches. `workspace_servers` stays with tools.
-2. **TypeScript source, run on Node 26** with no build step. ai-router depends on it as a `file:` dependency, later
-   from git or a registry.
-3. **Each package ships its own Drizzle migrations** (`drizzle/`, committed), recorded in a table of its own
-   (`__agent_router_migrations`). A host applies each package's set with its own driver.
-4. **Each package builds its own complete GraphQL schema, and the host merges the finished schemas** (graphql-tools
-   style). Relation fields across packages go away. An ai-router issue tracks looking at a module-based composition
-   instead.
-5. **No foreign key crosses packages, and cleanup is done in code.** A column that points at a host row (`created_by`
-   at a user, a switch's `server_id`) is a plain column. When agent-router deletes a workspace, an agent or a worker,
-   it tells the host through the `lifecycle` port, after the commit and beside the snapshot rebuild, and the host
-   cleans its own rows. The host likewise deletes the switch rows of a server it deletes or takes out of a workspace.
-6. **Each package declares the admin-server roles its own fields need, and the host unions them.** This package owns
-   `agents:read`, `agents:manage` and `runs:read` (`server/core/admin-roles.ts`). A run's caller carries every
-   package's roles as strings, and this package reads only its own.
+The decisions behind this shape are recorded one per file in [`decisions/`](decisions/): the package behind ports
+(0001), TypeScript source on Node 26 (0002), migrations per package (0003), one GraphQL schema per package (0004), no
+foreign key across packages (0005), workspaces owned here (0006), admin roles per package (0007), the standalone host
+(0008), and its one mcp-router link per workspace (0009).
 
 ## Order of work
 
@@ -119,7 +106,7 @@ hand-written fields, and its casl permissions. A host merges the finished schema
    small host in the tests stitches it with a stand-in. **Done.**
 4b. The MVP: a standalone host in this package, so it runs on its own. Its ports are as small as they can be: models
    are providers the admin sets on `/graphql`, kept in the host's own table with their keys encrypted (no pools, usage
-   or health); a workspace's servers are those of its one mcp-router link (2026-12-07, below); people are one admin, on `SECURE_LOCAL_NET` or `AGENT_ROUTER_ADMIN_TOKEN`;
+   or health); a workspace's servers are those of its one mcp-router link ([0009](decisions/0009-one-mcp-router-link-per-workspace.md)); people are one admin, on `SECURE_LOCAL_NET` or `AGENT_ROUTER_ADMIN_TOKEN`;
    lifecycle calls are logged no-ops. An HTTP test (`tests/standalone/`) runs an agent on `/v1`, streamed and not, and
    on a remote worker calling a tool on its own server. **Done.**
 5. Later, in ai-router: depend on this package, delete the copies, implement the ports over its own areas, and compare
@@ -136,17 +123,7 @@ hand-written fields, and its casl permissions. A host merges the finished schema
 
 ## The standalone host (step 4b)
 
-`server/standalone/` is a host like any other, and the only code here that reads the environment. ai-router never
-runs it: it mounts the package and supplies its own ports. What it leaves out is ai-router's: accounts and roles,
-pools, balancing, usage, prices, provider health, router MCP servers, installs, secrets, the admin server, the UI and
-rate limiting. Its advisory lock is `agent-router`, not ai-router's, so the two never share a database by accident.
-It holds that lock on a connection of its own, and exits when the connection drops: going on without the lock would let a
-second host claim the database.
-
-**MCP servers (2026-12-07, #32).** agent-router does not keep server configs: that is mcp-router's job. Each workspace
-has at most one link, an endpoint that merges servers (mcp-router's `/mcp/w/<slug>`) and its key, sealed like a
-provider's (`standalone_workspace_mcp`). Its servers are the names before `__` in the tools it lists, stored when the
-link is set or refreshed, so the snapshot never waits on the network; one name is one server router-wide, with an id
-made from it (UUIDv5), because `reachOf` looks servers up by name and the per-agent switches key them by id. The router
-lists and calls the tools, on one connection per workspace; a run reaches them and its worker's own servers both.
-Passing the config to workers so they call directly is #53.
+Why it is in the package, what it leaves out, and its advisory lock:
+[decision 0008](decisions/0008-standalone-host-in-the-package.md). How its workspaces reach mcp-router's servers:
+[decision 0009](decisions/0009-one-mcp-router-link-per-workspace.md). Passing the link to workers so they call servers
+directly is #53.

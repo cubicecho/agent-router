@@ -24,29 +24,9 @@ Node 26, TypeScript source run as it is, ESM, on Postgres 18 (PGlite 0.5 in test
 
 ## Layout
 
-The same folders as ai-router's `server/`, so the host can switch to this package file for file.
-
-| Folder | Holds | May import |
-| --- | --- | --- |
-| `server/core/` | config, defaults, wire constants, the caught-error reader the worker shares, name rules, the settings' rules, this package's admin roles, callers and `AgentContext` | nothing here, except types for `context.ts` |
-| `server/ports.ts` | what the host hands this package: models, tools, its routing view, people, lifecycle | `core`, `tools/api` |
-| `server/db/` | the tables, their relations, the migration location, the snapshot slice | `core`, `ports` |
-| `server/auth/` | workspace and worker keys, and reading callers | `core`, `db`, `ports` |
-| `server/models/`, `server/tools/` | the small helpers agents use from the host's areas: model and tool naming, OpenAI errors, tool results, the narrowed `ToolServices` | `core` |
-| `server/runner/` | the agent loop of one stretch of a run, from a JSON assignment, through its ports | `core` (a test keeps it so) |
-| `server/workers/` | where a run's loop executes: `local` in process, remote workers' registry, runs and doors, and workers' GraphQL fields | `core`, `db`, `auth`, `runner`, `models`, `agents/routes` (for express's body error words), `graphql/object-type`, `graphql/selected-id`, `graphql/write-guards` |
-| `server/agents/` | revisions, layers, reach, runs, conversations, `/v1`, `/runs`, `/mcp`, and their GraphQL fields | all of the above, and `graphql/object-type`, `graphql/selected-id`, `graphql/write-guards` |
-| `server/workspaces/` | workspaces' keys, worker, copy and per-agent switches, as GraphQL fields | all of the above |
-| `server/graphql/` | this package's schema: building it, its abilities and permissions, write guards, database errors | everything here |
-| `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
-| `server/standalone/` | the MVP's minimal host: env config, its providers table and their `/graphql` fields, providers as the models port, each workspace's mcp-router link as the tools port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
-| `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
-| `worker/` | the worker program, its local servers and the `workdir` server; its package's `README.md` and `_agents/docs/` | `server/core`, `server/runner`, `server/tools` |
-| `scripts/` | building the worker package | |
-| `tests/` | Vitest, and `worker-consumer/`, which CI runs against the packed worker | |
-| `_agents/` | the plan; `_agents/docs/` is the standalone host's pages | |
-| `drizzle/` | this package's migrations, committed | |
-| `drizzle-standalone/` | the standalone host's own migrations (its providers and workspace links), applied after the package's, committed | |
+The folders, what each holds and what each may import are in [`_agents/map.md`](_agents/map.md#folders). Keep to
+that import table: `server/runner/` imports only `server/core`, `worker/` only `server/core`, `server/runner` and
+`server/tools`, and nothing in the package imports `server/standalone/`.
 
 ## Two sets of docs
 
@@ -59,26 +39,19 @@ The same folders as ai-router's `server/`, so the host can switch to this packag
 
 ## Rules that are easy to get wrong
 
-ai-router's `AGENTS.md` holds the invariants this code keeps. These are the ones the split adds.
+Each has a decision record that says why; [`_agents/traps.md`](_agents/traps.md) has the ones that fail quietly.
 
-- **No foreign key to a host table.** A column naming a host row (`created_by`, a switch's `server_id`) is a plain
-  column. Deleting a workspace, an agent or a worker, and copying a workspace, tell the host through
-  `ports.lifecycle`, after the commit and before the snapshot rebuild, through `tellHost`
-  (`graphql/write-guards.ts`), which logs a failure and never fails the mutation.
-- **The schema holds no field of the host's.** No relation to a host table, no `creator`, no workspace servers: the
-  host adds those when it merges. A workspace's servers are read from `readHostView()`, before a transaction.
-- **Permissions are applied inside `buildAgentRouterSchema`,** so they hold when a host stitches the schema. A new
-  mutation is shut until `graphql/permissions.ts` names it, and a run reaches only what `FIELD_GRANTS` lists.
-- **Everything the host owns comes through `server/ports.ts`.** The snapshot takes the host's view on every rebuild;
-  never read a host table.
-- **Only `server/standalone/` reads the environment.** The package takes everything from its host; the standalone
-  host is one, and nothing outside it imports it.
-- **The standalone host's MCP servers are mcp-router's.** A workspace has at most one link: an endpoint that merges
-  servers (`/mcp/w/<slug>`) and its key (`server/standalone/mcp-links.ts`). The router lists and calls its tools; a
-  worker never sees the link. A server is only the name before `__` in its tools, with one id per name router-wide
-  (`serverIdOf`), so never keep a server's config here: that is mcp-router's job.
-- **Admin roles are this package's own** (`server/core/admin-roles.ts`). A run's caller carries every package's roles,
-  and code here checks only its own.
+- **No foreign key to a host table,** and cleanup through `ports.lifecycle` via `tellHost`
+  ([0005](_agents/decisions/0005-no-foreign-key-across-packages.md)).
+- **The schema holds no field of the host's;** permissions are applied inside `buildAgentRouterSchema`, and a new
+  mutation is shut until `graphql/permissions.ts` names it ([0004](_agents/decisions/0004-one-graphql-schema-per-package.md)).
+- **Everything the host owns comes through `server/ports.ts`;** never read a host table
+  ([0001](_agents/decisions/0001-a-server-package-behind-ports.md)).
+- **Only `server/standalone/` reads the environment** ([0008](_agents/decisions/0008-standalone-host-in-the-package.md)).
+- **The standalone host's MCP servers are mcp-router's:** never keep a server's config here
+  ([0009](_agents/decisions/0009-one-mcp-router-link-per-workspace.md)).
+- **Admin roles are this package's own,** and code here checks only its own
+  ([0007](_agents/decisions/0007-admin-roles-per-package.md)).
 
 ## Always
 
@@ -101,11 +74,18 @@ ai-router's `AGENTS.md` holds the invariants this code keeps. These are the ones
 - Commit or hand-edit what is generated: `llms.txt`, `dist-worker/`.
 - Edit a migration that has shipped.
 
+## Project notes
+
+- [Vision](_agents/vision.md): what this is for, and what it won't do. A draft, for the owner to review.
+- [Domain model](_agents/domain-model.md): concepts, actors, lifecycles, invariants, glossary. Use its terms.
+- [Map](_agents/map.md): where things are, outside systems, and what is generated.
+- [Decisions](_agents/decisions/): why things are the way they are.
+- [Traps](_agents/traps.md): read before changing permissions, the snapshot, workspaces' switches or admin roles.
+
 ## Pointers
 
-- **The plan, the decisions and the order of work:** [`_agents/plan.md`](_agents/plan.md).
-- **Where the code comes from:** `../ai-router`. Its `AGENTS.md`, `HOW-IT-WORKS.md` and `.agents/domain-model.md`
-  describe the concepts and invariants this package keeps. ai-router stays the whole combination until it depends on
-  this package.
+- **The order of work and what is left over:** [`_agents/plan.md`](_agents/plan.md).
+- **Where the code comes from:** ai-router, before it became a UI over this service and its siblings (2026-12-05).
+  The original combined code is in its history up to 0.29.
 - **How a cubicecho backend is built:** the `cubicecho_backend`, `cubicecho_typescript` and `coding-standards`
   skills. Load them before writing code.
