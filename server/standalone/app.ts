@@ -8,6 +8,8 @@ import type { AgentRouterPorts } from '../ports.ts';
 import { WORKERS_PATH } from '../runner/protocol.ts';
 import type { StandaloneConfig } from './config.ts';
 import { createStandaloneGraphQL } from './graphql.ts';
+import { createMcpLinkStore, type McpLinkStore } from './mcp-links.ts';
+import { createMcpTools, type McpTools } from './mcp-tools.ts';
 import { createStandaloneModels } from './models.ts';
 import { createStandalonePorts } from './ports.ts';
 import { createProviderStore, type ProviderStore } from './providers.ts';
@@ -33,6 +35,10 @@ export interface StandaloneApp {
   ports: AgentRouterPorts;
   /** The stored providers. */
   providers: ProviderStore;
+  /** The workspaces' MCP links. */
+  links: McpLinkStore;
+  /** Their connections, which the boot closes on the way out. */
+  mcp: McpTools;
 }
 
 /**
@@ -42,9 +48,19 @@ export interface StandaloneApp {
  * @returns The app. It does not listen, and starts no run timers: the boot does both.
  */
 export async function createStandaloneApp({ db, config, upstream, log }: StandaloneAppDeps): Promise<StandaloneApp> {
-  const providers = createProviderStore(db, config.secretKey === null ? null : createSecretBox(config.secretKey));
+  const box = config.secretKey === null ? null : createSecretBox(config.secretKey);
+  const providers = createProviderStore(db, box);
+  const links = createMcpLinkStore(db, box);
+  const mcp = createMcpTools(links);
   const models = createStandaloneModels([], upstream);
-  const ports = createStandalonePorts(models, providers, config.adminToken, log);
+  const ports = createStandalonePorts({
+    models,
+    providers,
+    links,
+    mcp,
+    adminToken: config.adminToken,
+    ...(log === undefined ? {} : { log }),
+  });
   const router = await createAgentRouter({ db, ports });
   const graphql = createStandaloneGraphQL({
     db,
@@ -52,6 +68,8 @@ export async function createStandaloneApp({ db, config, upstream, log }: Standal
     people: ports.people,
     providers,
     models,
+    links,
+    mcp,
     publicUrl: config.publicUrl,
     secureLocalNet: config.secureLocalNet,
     isProduction: config.isProduction,
@@ -71,5 +89,5 @@ export async function createStandaloneApp({ db, config, upstream, log }: Standal
     const health = await checkHealth(db, version());
     response.status(health.ok ? HttpStatus.Ok : HttpStatus.ServiceUnavailable).json(health);
   });
-  return { app, router, ports, providers };
+  return { app, router, ports, providers, links, mcp };
 }

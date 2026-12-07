@@ -1,6 +1,6 @@
 # Give agents tools with a worker
 
-The standalone host has no MCP servers of its own, so an agent's tools come from a worker: a program on another machine that runs the agent loop and its own MCP servers. This page covers making one, where runs go, pinning a workspace to workers, giving a worker providers, limiting the runs at once, and what happens to runs when one goes away.
+A worker is a program on another machine that runs the agent loop and its own MCP servers, so an agent's tools can come from there as well as from its workspace's [mcp-router link](graphql-admin.md#link-a-workspace-to-mcp-router). This page covers making one, where runs go, pinning a workspace to workers, giving a worker providers, limiting the runs at once, and what happens to runs when one goes away.
 
 - [Make a worker](#make-a-worker)
 - [Start it](#start-it)

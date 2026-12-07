@@ -8,7 +8,7 @@ the router keeps the prompts, the tools, the history and a record of every run.
 
 A host mounts the package and hands it models and tools through ports (`server/ports.ts`). It also carries a minimal
 host of its own, the **standalone host**, so it runs without ai-router. The standalone host is an MVP: one admin, no
-UI, no model pools, and tools only from workers.
+UI, no model pools, and tools from workers and from an mcp-router link per workspace.
 
 | Published | What it is |
 | --- | --- |

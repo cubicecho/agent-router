@@ -13,6 +13,8 @@ import { type AgentContext, CALLER_USER, type Caller } from '../core/context.ts'
 import type { DB } from '../db/client.ts';
 import type { PeoplePort } from '../ports.ts';
 import { withHostFields } from './host-fields.ts';
+import type { McpLinkStore } from './mcp-links.ts';
+import type { McpTools } from './mcp-tools.ts';
 import type { StandaloneModels } from './models.ts';
 import { STANDALONE_ADMIN } from './ports.ts';
 import type { ProviderStore } from './providers.ts';
@@ -43,6 +45,10 @@ export interface GraphQLHandlerDeps {
   providers: ProviderStore;
   /** Lists each provider's models, for `Provider.models`. */
   models: Pick<StandaloneModels, 'modelsOf'>;
+  /** The workspaces' MCP links, served as `Workspace.mcp`. */
+  links: McpLinkStore;
+  /** Lists a link's servers when it is set. */
+  mcp: Pick<McpTools, 'serversOf' | 'forget'>;
   /** Where workers and apps reach the router, served as `publicUrl`; null when the host wasn't told. */
   publicUrl: string | null;
   /** A request that presents no credential is the admin, and introspection stays on even in production. */
@@ -75,13 +81,15 @@ export function createStandaloneGraphQL({
   people,
   providers,
   models,
+  links,
+  mcp,
   publicUrl,
   secureLocalNet,
   isProduction,
   now = () => new Date(),
 }: GraphQLHandlerDeps) {
   return createYoga<Record<string, unknown>, AgentContext>({
-    schema: withHostFields(router.schema, providers, models, publicUrl),
+    schema: withHostFields(router.schema, { providers, models, links, mcp, publicUrl }),
     graphqlEndpoint: '/graphql',
     graphiql: isProduction === false,
     logging: graphqlLogger,
