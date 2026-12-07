@@ -1,6 +1,13 @@
 # Install and run a worker
 
-`@cubicecho/agent-router-worker` is agent-router's worker: a program that dials a router with a worker key and runs the agent loops of the workspaces placed on it, with its own MCP servers as their tools. This page covers the command, its environment, and placing a workspace on it.
+`@cubicecho/agent-router-worker` is agent-router's worker: a program that dials a router with a worker key and runs the agent loops of the workspaces placed on it, with its own MCP servers as their tools. This page covers the command, its environment, a config to start from, and placing a workspace on it.
+
+- [The command](#the-command)
+- [Environment](#environment)
+- [A config to start from](#a-config-to-start-from)
+- [Make a worker and place a workspace on it](#make-a-worker-and-place-a-workspace-on-it)
+- [The Docker image](#the-docker-image)
+- [As a library](#as-a-library)
 
 ## The command
 
@@ -22,11 +29,57 @@ Once connected it prints `[worker] connected to <url> as <host>`. SIGTERM or SIG
 | `AGENT_ROUTER_URL` | required | The router's address. Trailing slashes are dropped. |
 | `AGENT_ROUTER_WORKER_KEY` | required | The worker key, which starts `aiw_`. |
 | `WORKER_CONFIG` | none | A JSON file of the worker's own servers: [local servers](local-servers.md). |
-| `WORKER_ROOT` | `~/agent-router-work` | The folder checkouts go in. Made when missing. |
+| `WORKER_ROOT` | `~/agent-router-work` | The work root, where the servers keep clones and worktrees. `${WORKER_ROOT}` in the servers file becomes it. Made when missing. |
 | `WORKER_HOST` | the machine's host name | The name the worker gives the router for its machine. Set it in a container. |
 | `WORKER_MAX_CONCURRENT_RUNS` | none | The most runs this machine runs at once, a whole number from 1. The worker tells the router, which then sends no more, even where its own limit for the worker is higher. |
 
 `WORKER_CONFIG` and `WORKER_ROOT` take `~`, `~/...`, an absolute path, or one relative to the current directory. A wrong variable or servers file prints `[worker] <what to fix>` and exits 1.
+
+## A config to start from
+
+The worker has no tools of its own: its runs get only the servers `WORKER_CONFIG` names. The package ships `worker-config.example.json`, for agents that work on code:
+
+<!-- worker-config.example.json -->
+```json
+{
+  "servers": {
+    "git": {
+      "command": "npx",
+      "args": ["-y", "@cyanheads/git-mcp-server@2"],
+      "env": {
+        "MCP_TRANSPORT_TYPE": "stdio",
+        "GIT_BASE_DIR": "${WORKER_ROOT}",
+        "GIT_AUTHOR_NAME": "<bot name>",
+        "GIT_AUTHOR_EMAIL": "<bot email>",
+        "GIT_SIGN_COMMITS": "false"
+      }
+    },
+    "files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "${WORKER_ROOT}"]
+    },
+    "github": {
+      "command": "github-mcp-server",
+      "args": ["stdio"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "<token that can push branches and open PRs>" }
+    }
+  }
+}
+```
+
+- `git` is [cyanheads/git-mcp-server](https://github.com/cyanheads/git-mcp-server): clone, worktrees, commit, push and the rest, limited to the work root by `GIT_BASE_DIR`. Set the name and email its commits carry.
+- `files` is the MCP filesystem server, limited to the work root.
+- `github` is [github-mcp-server](https://github.com/github/github-mcp-server), for pull requests. Install it on the worker's machine, and give it a token that can push branches and open pull requests.
+- `${WORKER_ROOT}` becomes the work root when the file is read: [local servers](local-servers.md#the-work-root-in-the-file).
+
+Copy it beside the worker, fill in the `<...>` values, and point `WORKER_CONFIG` at the copy:
+
+```bash
+cp "$(npm root -g)/@cubicecho/agent-router-worker/worker-config.example.json" ~/worker.json
+WORKER_CONFIG=~/worker.json agent-router-worker
+```
+
+The first start downloads `git` and `files` through `npx`, which on a slow network can take longer than the 30 seconds a server has to start: the worker then leaves the server out with a `[worker] leaving out the local server` line. To skip the download, install them once with `npm install -g @cyanheads/git-mcp-server@2 @modelcontextprotocol/server-filesystem`, and make their `command` `git-mcp-server` and `mcp-server-filesystem`, without the `-y` and package arguments. How agents should use these servers together is in [local servers](local-servers.md#working-on-a-repo).
 
 ## Make a worker and place a workspace on it
 
@@ -51,7 +104,7 @@ Every run of that workspace goes to the worker from then on, when it offers the 
 
 ## The Docker image
 
-`ghcr.io/cubicecho/agent-router-worker` (amd64 and arm64) holds the same program with `git` and `ssh`. `WORKER_ROOT` is `/work`, a volume.
+`ghcr.io/cubicecho/agent-router-worker` (amd64 and arm64) holds the same program with `git`, `ssh` and `npx`, and the example config at `/app/worker-config.example.json`. `WORKER_ROOT` is `/work`, a volume. It doesn't hold `github-mcp-server`: build an image from it that adds the binary, or drop `github` from the config.
 
 ```bash
 docker run -d --name agent-router-worker \

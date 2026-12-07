@@ -41,7 +41,7 @@ The same folders as ai-router's `server/`, so the host can switch to this packag
 | `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
 | `server/standalone/` | the MVP's minimal host: env config, its providers table and their `/graphql` fields, providers as the models port, each workspace's mcp-router link as the tools port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
 | `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
-| `worker/` | the worker program, its local servers and the `workdir` server; its package's `README.md` and `_agents/docs/` | `server/core`, `server/runner`, `server/tools` |
+| `worker/` | the worker program and its local servers; its package's `README.md`, `_agents/docs/` and `worker-config.example.json` | `server/core`, `server/runner`, `server/tools` |
 | `scripts/` | building the worker package | |
 | `tests/` | Vitest, and `worker-consumer/`, which CI runs against the packed worker | |
 | `_agents/` | the plan; `_agents/docs/` is the standalone host's pages | |

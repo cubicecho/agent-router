@@ -18,7 +18,7 @@ CMD ["npm", "test"]
 # same package `npm run pack:worker` makes.
 FROM node:26-slim AS worker
 WORKDIR /app
-# git for workdir's open_repo, which clones; ssh for a repo named like git@host:owner/name.git.
+# git for a git MCP server in WORKER_CONFIG, which clones; ssh for a repo named like git@host:owner/name.git.
 RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=worker-package /app/dist-worker ./
