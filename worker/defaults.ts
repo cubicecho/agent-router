@@ -24,6 +24,8 @@ export interface WorkerProgramSettings {
   localStartTimeoutMs: number;
   /** How long a stopping local program gets after each step (its stdin closed, SIGTERM) before the next. */
   localCloseGraceMs: number;
+  /** How often a worker that asked to join asks the router how its request is. */
+  joinPollMs: number;
 }
 
 export const WORKER_PROGRAM_DEFAULTS: Readonly<WorkerProgramSettings> = Object.freeze({
@@ -36,4 +38,5 @@ export const WORKER_PROGRAM_DEFAULTS: Readonly<WorkerProgramSettings> = Object.f
   localToolTimeoutMs: 900_000,
   localStartTimeoutMs: 30_000,
   localCloseGraceMs: 2_000,
+  joinPollMs: 5_000,
 });

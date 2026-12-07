@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { errorMessage } from '../server/core/error-message.ts';
 import { WORKER_KEY_PREFIX } from '../server/core/wire.ts';
+import { readSavedKey, savedKeyPath } from './saved.ts';
 
 /** Where the work root is when `WORKER_ROOT` is unset, under the worker user's home. */
 const DEFAULT_ROOT_FOLDER = 'agent-router-work';
@@ -46,15 +47,21 @@ const workerFileSchema = z.strictObject({
   servers: z.record(z.string(), localServerConfigSchema).default({}),
 });
 
+/** An env flag: `1` or `true` is on. */
+const flagSchema = z
+  .string()
+  .optional()
+  .transform((value) => value === '1' || value?.toLowerCase() === 'true');
+
 /** The environment the worker reads. */
 const workerEnvSchema = z.object({
   AGENT_ROUTER_URL: z.url('AGENT_ROUTER_URL must be the router\'s address, such as "http://router.lan:3000".'),
   AGENT_ROUTER_WORKER_KEY: z
-    .string({ error: 'AGENT_ROUTER_WORKER_KEY is required: the key shown when the worker was made in the router.' })
-    .startsWith(
-      WORKER_KEY_PREFIX,
-      `AGENT_ROUTER_WORKER_KEY must be a worker key, which starts "${WORKER_KEY_PREFIX}".`,
-    ),
+    .string()
+    .startsWith(WORKER_KEY_PREFIX, `AGENT_ROUTER_WORKER_KEY must be a worker key, which starts "${WORKER_KEY_PREFIX}".`)
+    .optional()
+    .or(z.literal('')),
+  AGENT_ROUTER_JOIN: flagSchema,
   WORKER_ROOT: z.string().optional(),
   WORKER_CONFIG: z.string().optional(),
   WORKER_HOST: z.string().optional(),
@@ -88,6 +95,22 @@ export interface WorkerConfig {
   /** Its own servers, by name, with `${WORKER_ROOT}` filled in and each command server's `cwd` made absolute. */
   servers: Record<string, LocalServerConfig>;
 }
+
+/**
+ * What the worker program starts from: its config, with the key `AGENT_ROUTER_WORKER_KEY` sets, if any, and whether it
+ * may ask to join. Its key may instead be the one it saved when it joined, or the one it joins for now.
+ */
+export interface WorkerSetup extends Omit<WorkerConfig, 'key'> {
+  /** The key `AGENT_ROUTER_WORKER_KEY` sets, which always wins. Null when it is unset. */
+  key: string | null;
+  /** `AGENT_ROUTER_JOIN`: with no key of its own, ask the router to join, and collect a key once an admin approves. */
+  join: boolean;
+}
+
+/** What a worker with no key is told. */
+const NO_KEY =
+  'AGENT_ROUTER_WORKER_KEY is required: the key shown when the worker was made in the router. ' +
+  'Or set AGENT_ROUTER_JOIN=1 to ask the router to join, for an admin to approve.';
 
 /** The worker's environment or config file is wrong: the message says which variable or file, and how to fix it. */
 export class WorkerConfigError extends Error {
@@ -228,14 +251,15 @@ export function containerHostWarning(name: string, inContainer: boolean): string
 }
 
 /**
- * Reads the worker's config from its environment, and makes its work root.
+ * Reads what the worker program starts from: its environment, with no key needed yet, and makes its work root.
  *
  * @param env - The environment, `process.env` at boot.
  * @param cwd - What relative paths in it are relative to.
- * @returns The config.
- * @throws WorkerConfigError naming the variable or file that is wrong.
+ * @returns The setup.
+ * @throws WorkerConfigError naming the variable or file that is wrong, or when the worker has no key, none saved,
+ * and may not ask to join.
  */
-export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.cwd()): WorkerConfig {
+export function readWorkerSetup(env: NodeJS.ProcessEnv, cwd: string = process.cwd()): WorkerSetup {
   const parsed = workerEnvSchema.safeParse(env);
   if (parsed.success === false) {
     throw new WorkerConfigError(describeIssues(parsed.error));
@@ -243,6 +267,7 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.c
   const {
     AGENT_ROUTER_URL,
     AGENT_ROUTER_WORKER_KEY,
+    AGENT_ROUTER_JOIN,
     WORKER_ROOT,
     WORKER_CONFIG,
     WORKER_HOST,
@@ -257,13 +282,39 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.c
   const servers = WORKER_CONFIG ? readServersFile(absolutePath(WORKER_CONFIG, cwd), root) : {};
   const host = WORKER_HOST || hostname();
   const hostWarning = WORKER_HOST ? null : containerHostWarning(host, existsSync(DOCKER_MARKER));
+  const key = AGENT_ROUTER_WORKER_KEY || null;
+  if (key === null && AGENT_ROUTER_JOIN === false && readSavedKey(root) === null) {
+    throw new WorkerConfigError(NO_KEY);
+  }
   return {
     url: AGENT_ROUTER_URL.replace(/\/+$/, ''),
-    key: AGENT_ROUTER_WORKER_KEY,
+    key,
+    join: AGENT_ROUTER_JOIN,
     root,
     host,
     servers,
     ...(hostWarning === null ? {} : { hostWarning }),
     ...(WORKER_MAX_CONCURRENT_RUNS ? { maxConcurrentRuns: Number(WORKER_MAX_CONCURRENT_RUNS) } : {}),
   };
+}
+
+/**
+ * Reads the worker's config from its environment, and makes its work root. The key is `AGENT_ROUTER_WORKER_KEY`, else
+ * the one the worker saved when it joined.
+ *
+ * @param env - The environment, `process.env` at boot.
+ * @param cwd - What relative paths in it are relative to.
+ * @returns The config.
+ * @throws WorkerConfigError naming the variable or file that is wrong, or when there is no key. Joining is the
+ * command's: a program on this library starts it once, or passes a key.
+ */
+export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.cwd()): WorkerConfig {
+  const { key, join: _join, ...setup } = readWorkerSetup(env, cwd);
+  const usable = key ?? readSavedKey(setup.root);
+  if (usable === null) {
+    throw new WorkerConfigError(
+      `${NO_KEY} A program on the library joins by running the agent-router-worker command once, which saves its key in ${savedKeyPath(setup.root)}.`,
+    );
+  }
+  return { ...setup, key: usable };
 }

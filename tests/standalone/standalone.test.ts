@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,9 +8,12 @@ import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { hashJoinSecret, joinCode } from '../../server/core/join.ts';
 import { AGENT_DEPTH_META_KEY } from '../../server/core/wire.ts';
 import { createStandaloneApp, type StandaloneApp } from '../../server/standalone/app.ts';
 import { STANDALONE_MIGRATIONS } from '../../server/standalone/tables.ts';
+import { runWorkerProgram } from '../../worker/program.ts';
+import { joinSecretPath, readSavedKey } from '../../worker/saved.ts';
 import { type RunningWorker, startWorker } from '../../worker/worker.ts';
 import { type Reply, sse } from '../fake-host.ts';
 import { closeTestDb, createTestDb, portOf, type TestDb } from '../helpers.ts';
@@ -549,6 +552,48 @@ describe('agent-router on its own', () => {
       expect(answer.choices[0]?.message.content).toContain('from the worker');
       const runId = response.headers.get('x-run-id') ?? '';
       expect(await runRecord(key, runId)).toMatchObject({ worker: 'box', status: 'completed' });
+    },
+    WORKER_TEST_MS,
+  );
+
+  it(
+    'lets a worker ask to join, and dial in with the key it collects once the admin approves with its code',
+    async () => {
+      const root = await mkdtemp(join(workRoot, 'joining-'));
+      const stopping = new AbortController();
+      const running = runWorkerProgram(
+        { url: base, key: null, join: true, root, host: 'join-box', servers: {} },
+        { signal: stopping.signal, settings: { ...FAST, joinPollMs: 20 } },
+      );
+      try {
+        const listed = await vi.waitFor(async () => {
+          const { joinRequests } = await asAdmin('{ joinRequests { id code host } }');
+          expect(joinRequests).toHaveLength(1);
+          return joinRequests[0] as { id: string; code: string; host: string };
+        });
+        // The code the worker logged, read from its secret as the worker reads it.
+        const code = joinCode(hashJoinSecret((await readFile(joinSecretPath(root), 'utf8')).trim()));
+        expect(listed).toMatchObject({ code, host: 'join-box' });
+        const approve =
+          'mutation ($id: UUID!, $code: String) { approveJoin(id: $id, name: "joined", code: $code) { id } }';
+        await expect(asAdmin(approve, { id: listed.id })).rejects.toThrow('join code');
+        await expect(asAdmin(approve, { id: listed.id, code: 'AAAA-AAAA' })).rejects.toThrow("isn't this request's");
+        const { approveJoin } = await asAdmin(approve, { id: listed.id, code });
+        await vi.waitFor(
+          async () => {
+            const { worker: online } = await asAdmin(
+              'query ($id: UUID!) { worker(where: { id: { eq: $id } }) { id online } }',
+              { id: approveJoin.id },
+            );
+            expect(online).toMatchObject({ online: true });
+          },
+          { timeout: WORKER_TEST_MS / 2 },
+        );
+        expect(readSavedKey(root)).toMatch(/^aiw_/);
+      } finally {
+        stopping.abort();
+        await running;
+      }
     },
     WORKER_TEST_MS,
   );

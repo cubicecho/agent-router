@@ -46,6 +46,11 @@ export interface WorkerDeps {
    * a provider name. Each run's exact model is what its loop's result says as `model`.
    */
   models?: readonly OfferedModel[];
+  /**
+   * Hears that the router refused the key, as it does once the worker is deleted or its key rotated. Given, the worker
+   * stops dialling then, and the caller decides what comes next. Left out, it dials on.
+   */
+  onKeyRefused?: () => void;
 }
 
 /** A worker that is running. */
@@ -73,7 +78,7 @@ export interface RunningWorker {
  */
 export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): Promise<RunningWorker> {
   const { url, key, host, servers, hostWarning, maxConcurrentRuns = null } = config;
-  const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, settings = {}, models } = deps;
+  const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, settings = {}, models, onKeyRefused } = deps;
   if (hostWarning !== undefined) {
     console.warn(`[worker] ${hostWarning}`);
   }
@@ -132,6 +137,7 @@ export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): 
         console.log(`[worker] connected to ${url} as ${host}`);
       },
       onMessage,
+      ...(onKeyRefused === undefined ? {} : { onUnauthorized: onKeyRefused }),
     },
     settings,
   );
