@@ -30,6 +30,12 @@ const envSchema = z.object({
     .optional(),
   SECURE_LOCAL_NET: flagSchema,
   AGENT_ROUTER_ADMIN_TOKEN: z.string().min(1).optional(),
+  AGENT_ROUTER_PUBLIC_URL: z
+    .url({
+      protocol: /^https?$/,
+      error: 'AGENT_ROUTER_PUBLIC_URL must be an http or https URL, such as http://agent-router.lan:3100.',
+    })
+    .optional(),
   NODE_ENV: z.string().optional(),
 });
 
@@ -45,6 +51,11 @@ export interface StandaloneConfig {
   adminToken: string | null;
   /** Whether GraphiQL is off, and introspection too unless `secureLocalNet` is on. */
   isProduction: boolean;
+  /**
+   * `AGENT_ROUTER_PUBLIC_URL`: where workers and apps reach this router, which need not be the address it listens on.
+   * Served on `/graphql` as `publicUrl`, without a trailing slash. Null when it is unset.
+   */
+  publicUrl: string | null;
 }
 
 /** The environment is wrong: the message says which variable, and how to fix it. */
@@ -80,5 +91,6 @@ export function readStandaloneConfig(env: NodeJS.ProcessEnv = process.env): Stan
     secureLocalNet: values.SECURE_LOCAL_NET,
     adminToken: values.AGENT_ROUTER_ADMIN_TOKEN ?? null,
     isProduction: values.NODE_ENV === 'production',
+    publicUrl: values.AGENT_ROUTER_PUBLIC_URL?.replace(/\/+$/, '') ?? null,
   };
 }

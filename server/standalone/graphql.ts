@@ -12,9 +12,9 @@ import { API_KEY_HEADER, ConflictingKeysError, readCaller } from '../auth/caller
 import { type AgentContext, CALLER_USER, type Caller } from '../core/context.ts';
 import type { DB } from '../db/client.ts';
 import type { PeoplePort } from '../ports.ts';
+import { withHostFields } from './host-fields.ts';
 import type { StandaloneModels } from './models.ts';
 import { STANDALONE_ADMIN } from './ports.ts';
-import { withProviderFields } from './provider-fields.ts';
 import type { ProviderStore } from './providers.ts';
 
 // /graphql for the standalone host: agent-router's schema with the host's providers beside it, behind the bounds a host puts on any operation,
@@ -43,6 +43,8 @@ export interface GraphQLHandlerDeps {
   providers: ProviderStore;
   /** Lists each provider's models, for `Provider.models`. */
   models: Pick<StandaloneModels, 'modelsOf'>;
+  /** Where workers and apps reach the router, served as `publicUrl`; null when the host wasn't told. */
+  publicUrl: string | null;
   /** A request that presents no credential is the admin, and introspection stays on even in production. */
   secureLocalNet: boolean;
   /** Turns GraphiQL off, and introspection too unless `secureLocalNet` is on. */
@@ -63,7 +65,8 @@ function presentsNothing(headers: Headers): boolean {
 /**
  * Builds the Yoga handler for /graphql over agent-router's schema.
  *
- * @param deps - The database, agent-router, the people port and the trusted-network switch.
+ * @param deps - The database, agent-router, the people port, the host's providers and address, and the trusted-network
+ *   switch.
  * @returns The Yoga instance, callable as Express middleware.
  */
 export function createStandaloneGraphQL({
@@ -72,12 +75,13 @@ export function createStandaloneGraphQL({
   people,
   providers,
   models,
+  publicUrl,
   secureLocalNet,
   isProduction,
   now = () => new Date(),
 }: GraphQLHandlerDeps) {
   return createYoga<Record<string, unknown>, AgentContext>({
-    schema: withProviderFields(router.schema, providers, models),
+    schema: withHostFields(router.schema, providers, models, publicUrl),
     graphqlEndpoint: '/graphql',
     graphiql: isProduction === false,
     logging: graphqlLogger,
