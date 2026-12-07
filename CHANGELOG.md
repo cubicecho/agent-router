@@ -1,3 +1,10 @@
+# [0.19.0](https://github.com/cubicecho/agent-router/compare/v0.18.0...v0.19.0) (2026-12-07)
+
+### Features
+
+* let a worker with no key ask to join, for an admin to approve ([9ba58b9](https://github.com/cubicecho/agent-router/commit/9ba58b948daa1bdf5f13c8ca07ee35df0e040948)), closes [#22](https://github.com/cubicecho/agent-router/issues/22)
+* **worker:** ask to join with AGENT_ROUTER_JOIN and save the key collected ([1d13e37](https://github.com/cubicecho/agent-router/commit/1d13e379832f8e5edab8fc122e2f64743583d32d)), closes [#22](https://github.com/cubicecho/agent-router/issues/22)
+
 # [0.18.0](https://github.com/cubicecho/agent-router/compare/v0.17.0...v0.18.0) (2026-12-07)
 
 ### Features
