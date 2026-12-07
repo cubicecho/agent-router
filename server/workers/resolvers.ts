@@ -17,7 +17,8 @@ import { selectedId } from '../graphql/selected-id.ts';
 import { tellHost } from '../graphql/write-guards.ts';
 import { splitModelId } from '../models/naming.ts';
 import type { AgentRouterPorts, ModelsPort } from '../ports.ts';
-import { workerInput } from './input.ts';
+import { workerInput, workerLimitInput } from './input.ts';
+import { concurrentRunLimit } from './limits.ts';
 
 const WORKERS_SDL = parse(`
   "A worker with a new key. The secret is in this answer and nowhere else, so show it to the person now."
@@ -57,6 +58,13 @@ const WORKERS_SDL = parse(`
     online: Boolean!
     "The servers it offers its runs on its own machine, as it last said. None for local, or offline. Select id with it."
     localServers: [String!]!
+    "The runs it is running now, in this router process. A run waiting on its app isn't counted. Select id with it."
+    concurrentRuns: Int!
+    """
+    The most runs it may run at once: the limit set, or the router's default of 8, or less where its own machine holds
+    it lower. Null for no limit, as local with none set. Select id with it.
+    """
+    concurrentRunLimit: Int
   }
 
   extend type Mutation {
@@ -83,6 +91,12 @@ const WORKERS_SDL = parse(`
     attachProvider(workerId: UUID!, name: String!): Worker!
     "Takes a provider or pool back from a worker. Taking its last gives it every one again. Answers the worker."
     detachProvider(workerId: UUID!, name: String!): Worker!
+    """
+    Sets how many runs a worker may run at once: null for the router's default of 8, or for no limit on local. A worker
+    at its limit is passed over, and a run is refused with 503 worker_busy when every worker it may go to is. Runs
+    already going carry on.
+    """
+    setWorkerMaxConcurrentRuns(id: UUID!, maxConcurrentRuns: Int): Worker!
   }
 `);
 
@@ -267,6 +281,13 @@ export function applyWorkersExtension(
   };
   workerFields.localServers.resolve = (parent: { id?: string }, _args: unknown, ctx: AgentContext): string[] =>
     ctx.runs.workers.registry.localServers(selectedId(parent, 'worker', 'localServers')).map((server) => server.name);
+  workerFields.concurrentRuns.resolve = (parent: { id?: string }, _args: unknown, ctx: AgentContext): number =>
+    ctx.runs.places.onWorker(selectedId(parent, 'worker', 'concurrentRuns'));
+  workerFields.concurrentRunLimit.resolve = (parent: { id?: string }, _args: unknown, ctx: AgentContext) => {
+    const worker = ctx.snapshot.current().workers.get(selectedId(parent, 'worker', 'concurrentRunLimit'));
+    const { registry, settings } = ctx.runs.workers;
+    return worker === undefined ? null : concurrentRunLimit(worker, registry, settings);
+  };
 
   mutations.createWorker.resolve = async (_parent: unknown, args: { name: string }, ctx: AgentContext) => {
     const { userId } = requireUser(ctx.caller);
@@ -306,6 +327,22 @@ export function applyWorkersExtension(
     // Before answering, so the old key is refused from the next request.
     await ctx.snapshot.rebuild();
     return { worker, secret };
+  };
+
+  mutations.setWorkerMaxConcurrentRuns.resolve = async (
+    _parent: unknown,
+    args: { id: string; maxConcurrentRuns?: number | null },
+    ctx: AgentContext,
+  ) => {
+    requireUser(ctx.caller);
+    const { maxConcurrentRuns = null } = parseOrThrow(workerLimitInput, args);
+    const [worker] = await ctx.db.update(workers).set({ maxConcurrentRuns }).where(eq(workers.id, args.id)).returning();
+    if (worker === undefined) {
+      throw notFound('Worker not found.');
+    }
+    // Before answering, so the next run is placed by it.
+    await ctx.snapshot.rebuild();
+    return worker;
   };
 
   mutations.setWorkerEnabled.resolve = async (

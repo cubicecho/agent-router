@@ -12,16 +12,17 @@ import { offersModel, type PlacementInput, placeRun } from '../../server/workers
  * @returns The worker.
  */
 function worker(name: string, fields: Partial<SnapshotWorker> = {}): SnapshotWorker {
-  return { id: name, name, enabled: true, providers: [], models: [], ...fields };
+  return { id: name, name, enabled: true, providers: [], models: [], maxConcurrentRuns: null, ...fields };
 }
 
 const LOCAL = worker(LOCAL_WORKER_NAME);
 /** The host's providers and pools. */
 const hostHas = (name: string) => ['fake', 'other', 'fast'].includes(name);
-const UNPINNED: SnapshotWorkspace = { id: 'w', slug: 'w', name: 'w', workerIds: [] };
+const UNPINNED: SnapshotWorkspace = { id: 'w', slug: 'w', name: 'w', workerIds: [], maxConcurrentRuns: null };
 
 /**
- * Places a run on `model` over some workers, every remote one online with nothing running unless said.
+ * Places a run on `model` over some workers, every remote one online with nothing running and a limit of 2 unless
+ * said, and `local` with no limit.
  *
  * @param workers - The workers.
  * @param [input] - What differs.
@@ -35,7 +36,7 @@ function place(workers: SnapshotWorker[], input: Partial<PlacementInput> = {}) {
     isOnline: () => true,
     offered: (id) => workers.find((each) => each.id === id)?.models ?? [],
     runsOn: () => 0,
-    maxRunsAtOnce: 2,
+    limitOf: (each) => (each.name === LOCAL_WORKER_NAME ? null : 2),
     preferred: null,
     hostHas,
     ...input,
@@ -114,11 +115,20 @@ describe('where a run goes', () => {
     );
     const busy = place(workers, { runsOn: () => 2 });
     expect(busy).toMatchObject({ ok: false, failure: ModelFailure.WorkerBusy });
-    expect(busy.ok === false && busy.message).toContain('b is running 2 runs, as many as it may at once');
+    expect(busy.ok === false && busy.message).toContain('b is at its limit of 2 concurrent runs');
     expect(place([LOCAL, worker('a')].map((each) => ({ ...each, enabled: false })))).toMatchObject({
       ok: false,
       failure: ModelFailure.WorkerOff,
     });
+  });
+
+  it('passes over a worker at its own limit, local included once one is set for it', () => {
+    const workers = [worker(LOCAL_WORKER_NAME, { maxConcurrentRuns: 1 }), worker('a'), worker('b')];
+    const runsOn = (id: string) => (id === 'b' ? 0 : 1);
+    const limitOf = (each: SnapshotWorker) => each.maxConcurrentRuns ?? (each.name === 'a' ? 1 : 5);
+    expect(place(workers, { runsOn, limitOf })).toMatchObject({ ok: true, worker: { name: 'b' } });
+    // With no limit, local is never full, however many it runs.
+    expect(place([LOCAL], { runsOn: () => 100 })).toMatchObject({ ok: true, worker: { name: LOCAL_WORKER_NAME } });
   });
 
   it("names the workspace's workers when it is pinned, and judges an offline worker by its last hello", () => {

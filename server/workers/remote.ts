@@ -59,13 +59,6 @@ export interface RemoteWorkers {
    */
   running(workerId: string, runId: string): RemoteRun | undefined;
   /**
-   * Counts the stretches executing on a worker now.
-   *
-   * @param workerId - The worker.
-   * @returns How many.
-   */
-  runsOn(workerId: string): number;
-  /**
    * Hears which runs a worker holds, as its hello says, and ends at once each run sent it on an earlier channel that
    * it no longer holds. A run sent on the channel the hello came on is kept: the worker may not have read it yet.
    *
@@ -192,7 +185,6 @@ export function createRemoteWorkers(
       const run = pending.get(runId);
       return run?.workerId === workerId ? run : undefined;
     },
-    runsOn: (workerId) => [...pending.values()].filter((run) => run.workerId === workerId).length,
     hold(workerId, runIds) {
       if (runIds === undefined) {
         return;

@@ -35,8 +35,13 @@ export interface PlacementInput {
    * @param workerId - The worker, `local`'s id included.
    */
   runsOn(workerId: string): number;
-  /** How many runs a remote worker may run at once. `local` has no limit. */
-  maxRunsAtOnce: number;
+  /**
+   * How many runs a worker may run at once.
+   *
+   * @param worker - The worker, `local` included.
+   * @returns The limit, or null for none.
+   */
+  limitOf(worker: SnapshotWorker): number | null;
   /** The worker the run's conversation last ran on, `local`'s id included. Null for none. */
   preferred: string | null;
   /**
@@ -118,12 +123,24 @@ function candidatesOf(workspace: SnapshotWorkspace, workers: Snapshot['workers']
 }
 
 /** What a refused worker is said to be, for the message. */
-const SAID: Readonly<Record<Refusal, (name: string, max: number) => string>> = {
-  [Refusal.Busy]: (name, max) => `${name} is running ${max} runs, as many as it may at once`,
+const SAID: Readonly<Record<Refusal, (name: string, limit: number | null) => string>> = {
+  [Refusal.Busy]: (name, limit) => `${name} is at its limit of ${limit} concurrent runs`,
   [Refusal.Offline]: (name) => `${name} is offline`,
   [Refusal.Off]: (name) => `${name} is turned off`,
   [Refusal.NotOffered]: (name) => `${name} doesn't offer it`,
 };
+
+/**
+ * Says whether a worker runs as many runs as it may.
+ *
+ * @param worker - The worker.
+ * @param input - How many it runs, and its limit.
+ * @returns True at its limit; never for a worker with none.
+ */
+export function isAtLimit(worker: SnapshotWorker, input: Pick<PlacementInput, 'runsOn' | 'limitOf'>): boolean {
+  const limit = input.limitOf(worker);
+  return limit !== null && input.runsOn(worker.id) >= limit;
+}
 
 /**
  * Places a new run on a worker.
@@ -132,7 +149,7 @@ const SAID: Readonly<Record<Refusal, (name: string, max: number) => string>> = {
  * @returns The worker, or the failure and a message that says why each candidate can't take it.
  */
 export function placeRun(input: PlacementInput): Placed {
-  const { model, workspace, maxRunsAtOnce } = input;
+  const { model, workspace } = input;
   const candidates = candidatesOf(workspace, input.workers);
   const refusals: { worker: SnapshotWorker; refusal: Refusal }[] = [];
   const takers: SnapshotWorker[] = [];
@@ -147,7 +164,7 @@ export function placeRun(input: PlacementInput): Placed {
       refusal = Refusal.Off;
     } else if (isOnline === false) {
       refusal = Refusal.Offline;
-    } else if (isLocal === false && input.runsOn(worker.id) >= maxRunsAtOnce) {
+    } else if (isAtLimit(worker, input)) {
       refusal = Refusal.Busy;
     }
     if (refusal === null) {
@@ -175,7 +192,7 @@ export function placeRun(input: PlacementInput): Placed {
   );
   const what = model === null ? 'its own endpoint' : `model "${model}"`;
   const where = workspace.workerIds.length > 0 ? "this workspace's workers" : 'the workers';
-  const reasons = refusals.map(({ worker, refusal }) => SAID[refusal](worker.name, maxRunsAtOnce));
+  const reasons = refusals.map(({ worker, refusal }) => SAID[refusal](worker.name, input.limitOf(worker)));
   const message =
     reasons.length === 0
       ? `No worker can take a run on ${what}: there are none.`

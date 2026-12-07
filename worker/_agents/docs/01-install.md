@@ -24,6 +24,7 @@ Once connected it prints `[worker] connected to <url> as <host>`. SIGTERM or SIG
 | `WORKER_CONFIG` | none | A JSON file of the worker's own servers: [local servers](local-servers.md). |
 | `WORKER_ROOT` | `~/agent-router-work` | The folder checkouts go in. Made when missing. |
 | `WORKER_HOST` | the machine's host name | The name the worker gives the router for its machine. Set it in a container. |
+| `WORKER_MAX_CONCURRENT_RUNS` | none | The most runs this machine runs at once, a whole number from 1. The worker tells the router, which then sends no more, even where its own limit for the worker is higher. |
 
 `WORKER_CONFIG` and `WORKER_ROOT` take `~`, `~/...`, an absolute path, or one relative to the current directory. A wrong variable or servers file prints `[worker] <what to fix>` and exits 1.
 

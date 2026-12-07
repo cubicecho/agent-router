@@ -79,7 +79,7 @@ The router keeps one channel per worker. A second process on the same key takes 
 
 ## Expecting runs to queue
 
-A worker runs 8 at once. The router refuses one past that with 503 `worker_busy`, and nothing is recorded or queued, so the app tries again. Changing `maxRunsAtOnce` in the worker's `settings` doesn't change the router's 8: a lower one makes the worker fail what the router sends past it, with `this worker is busy`. Use a second worker for more.
+The router sends a worker at most its limit of runs at once: 8 unless an admin set another, or lower when `WORKER_MAX_CONCURRENT_RUNS` says so. Past it, a run goes to another worker or is refused with 503 `worker_busy`, and nothing is recorded or queued, so the app tries again. Raise the limit in the router, or add a worker, for more.
 
 ## Expecting open_repo to update a checkout
 

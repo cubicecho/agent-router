@@ -277,7 +277,7 @@ export function applyWorkspacesExtension(
     const values = parseOrThrow(newWorkspaceInput, { ...args, description: args.description ?? '' });
     const copy = await ctx.db.transaction(async (tx) => {
       const [source] = await tx
-        .select({ id: workspaces.id })
+        .select({ id: workspaces.id, maxConcurrentRuns: workspaces.maxConcurrentRuns })
         .from(workspaces)
         .where(eq(workspaces.id, args.fromWorkspaceId));
       if (source === undefined) {
@@ -287,7 +287,11 @@ export function applyWorkspacesExtension(
       if (taken !== undefined) {
         throw badInput('A workspace with that slug already exists.');
       }
-      const [created] = await tx.insert(workspaces).values(values).returning();
+      // Its limit goes with it, as its workers do.
+      const [created] = await tx
+        .insert(workspaces)
+        .values({ ...values, maxConcurrentRuns: source.maxConcurrentRuns })
+        .returning();
       if (created === undefined) {
         throw new Error('The workspace insert returned no row.');
       }

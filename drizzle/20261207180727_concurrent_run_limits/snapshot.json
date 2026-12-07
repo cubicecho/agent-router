@@ -1,0 +1,139 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "1b951424-2f37-47ec-867a-2307fc81afdd",
+  "prevIds": [
+    "8ee4fb92-9906-45dc-807e-52403a98c387"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "workers",
+        "max_concurrent_runs"
+      ],
+      "writes": [
+        "s|col|public.workers.max_concurrent_runs",
+        "n|col|public.workers.max_concurrent_runs",
+        "e|col|public.workers.max_concurrent_runs"
+      ],
+      "reads": [
+        "n|tbl|public.workers",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "workspaces",
+        "max_concurrent_runs"
+      ],
+      "writes": [
+        "s|col|public.workspaces.max_concurrent_runs",
+        "n|col|public.workspaces.max_concurrent_runs",
+        "e|col|public.workspaces.max_concurrent_runs"
+      ],
+      "reads": [
+        "n|tbl|public.workspaces",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "workers"
+      ],
+      "writes": [
+        "s|ck|public.workers.ck_workers_max_concurrent_runs",
+        "n|ck|public.workers.ck_workers_max_concurrent_runs",
+        "e|ck|public.workers.ck_workers_max_concurrent_runs",
+        "n|con|public.workers.ck_workers_max_concurrent_runs"
+      ],
+      "reads": [
+        "n|tbl|public.workers",
+        "n|sch|public",
+        "n|col|public.workers.max_concurrent_runs"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspaces"
+      ],
+      "writes": [
+        "s|ck|public.workspaces.ck_workspaces_max_concurrent_runs",
+        "n|ck|public.workspaces.ck_workspaces_max_concurrent_runs",
+        "e|ck|public.workspaces.ck_workspaces_max_concurrent_runs",
+        "n|con|public.workspaces.ck_workspaces_max_concurrent_runs"
+      ],
+      "reads": [
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.workspaces.max_concurrent_runs"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workers",
+        "name": "max_concurrent_runs",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspaces",
+        "name": "max_concurrent_runs",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workers",
+        "name": "ck_workers_max_concurrent_runs",
+        "value": "\"max_concurrent_runs\" >= 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspaces",
+        "name": "ck_workspaces_max_concurrent_runs",
+        "value": "\"max_concurrent_runs\" >= 1",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

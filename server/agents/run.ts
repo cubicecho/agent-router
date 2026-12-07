@@ -25,7 +25,7 @@ import { nameSchema } from '../core/names.ts';
 import { MODELS_BASE_URL, MS_PER_DAY, MS_PER_HOUR, MS_PER_MINUTE } from '../core/wire.ts';
 import type { DB } from '../db/client.ts';
 import { violatedUniqueIndex } from '../db/errors.ts';
-import type { SnapshotAgent, SnapshotHost, SnapshotWorkspace } from '../db/snapshot.ts';
+import type { SnapshotAgent, SnapshotHost, SnapshotWorker, SnapshotWorkspace } from '../db/snapshot.ts';
 import { agentRevisions } from '../db/tables/agent-revisions.ts';
 import {
   type HandedBackCall,
@@ -49,8 +49,10 @@ import {
 } from '../runner/assignment.ts';
 import type { ToolElicit, ToolServices } from '../tools/api.ts';
 import { isToolError, toolResultContent, toolResultText } from '../tools/tool-result.ts';
+import { concurrentRunLimit } from '../workers/limits.ts';
 import { createLocalWorker } from '../workers/local.ts';
-import { placeRun } from '../workers/placement.ts';
+import { isAtLimit, placeRun } from '../workers/placement.ts';
+import { createRunPlaces, type RunPlace, type RunPlaces } from '../workers/places.ts';
 import { createWorkerRegistry } from '../workers/registry.ts';
 import { createRemoteWorkers, type RemoteWorkers } from '../workers/remote.ts';
 import type { RunWorker } from '../workers/worker.ts';
@@ -246,6 +248,8 @@ export interface RunService {
   bus: RunBus;
   /** The remote workers runs are sent to, and their doors' view of the runs on them. */
   workers: RemoteWorkers;
+  /** The places the stretches going now hold, on each worker and in each workspace. */
+  places: RunPlaces;
   /**
    * Finds the run a workspace's `Idempotency-Key` belongs to.
    *
@@ -454,6 +458,8 @@ interface Segment {
   layers: Pick<RunResume, 'systemText' | 'appParts' | 'servers' | 'sampling'>;
   /** The remote worker it runs on. Null for `local`. */
   workerId: string | null;
+  /** Its places on that worker and in its workspace, freed when the stretch ends. */
+  held: RunPlace;
 }
 
 /**
@@ -617,6 +623,7 @@ export function createRunService({
   const bus = createRunBus(db, overrides);
   /** Runs going in this process, by id: what a repeated key waits on, and a cancel stops. */
   const live = new Map<string, LiveRun>();
+  const places = createRunPlaces();
   /** Fails every run still going when the router stops. */
   const stopping = new AbortController();
   const timers: NodeJS.Timeout[] = [];
@@ -694,13 +701,42 @@ export function createRunService({
   };
 
   /**
-   * Refuses to resume a run whose worker can't take it: one turned off, or a remote worker that is offline or running
-   * as many runs as it may. A resumed run carries on where it ran, so it isn't placed again.
+   * Says how many runs a worker may run at once.
    *
-   * @param workerId - The remote worker, or null for `local`, which is never offline or busy.
-   * @throws {@link RunConflict} When it is off, offline or busy.
+   * @param worker - The worker, `local` included.
+   * @returns What a person set, held lower by a remote worker's own machine, or null for no limit.
    */
-  const checkWorker = (workerId: string | null): void => {
+  const limitOf = (worker: SnapshotWorker): number | null =>
+    concurrentRunLimit(worker, workers.registry, workers.settings);
+
+  /**
+   * Refuses a run whose workspace runs as many runs as it may, on every worker together.
+   *
+   * @param workspace - The run's workspace.
+   * @throws {@link RunConflict} When it is at its limit.
+   */
+  const checkWorkspace = (workspace: SnapshotWorkspace): void => {
+    const { maxConcurrentRuns } = workspace;
+    const isFull = maxConcurrentRuns !== null && places.inWorkspace(workspace.id) >= maxConcurrentRuns;
+    if (isFull) {
+      throw new RunConflict(
+        ModelFailure.WorkspaceBusy,
+        `Workspace ${workspace.slug} is at its limit of ${maxConcurrentRuns} concurrent runs. Try again when one ends.`,
+      );
+    }
+  };
+
+  /**
+   * Holds a resumed run's places, or refuses it: its workspace is at its limit, or its worker is off, offline or at its
+   * limit. A resumed run carries on where it ran, so it isn't placed again.
+   *
+   * @param workspace - The run's workspace.
+   * @param workerId - The remote worker, or null for `local`, which is never offline.
+   * @returns Its places.
+   * @throws {@link RunConflict} When its workspace is full, or its worker is off, offline or full.
+   */
+  const holdResume = (workspace: SnapshotWorkspace, workerId: string | null): RunPlace => {
+    checkWorkspace(workspace);
     const current = snapshot.current();
     const known = current.workers;
     const worker =
@@ -711,23 +747,19 @@ export function createRunService({
         `Worker ${worker.name}, where this run ran, is turned off. Turn it on to carry the run on.`,
       );
     }
-    if (workerId === null) {
-      return;
-    }
-    const name = worker?.name ?? workerId;
-    if (workers.registry.isOnline(workerId) === false) {
+    if (workerId !== null && workers.registry.isOnline(workerId) === false) {
       throw new RunConflict(
         ModelFailure.WorkerOffline,
-        `Worker ${name}, where this run ran, is offline. Start it, or try again once it has dialled in.`,
+        `Worker ${worker?.name ?? workerId}, where this run ran, is offline. Start it, or try again once it has dialled in.`,
       );
     }
-    const { maxRunsAtOnce } = workers.settings;
-    if (workers.runsOn(workerId) >= maxRunsAtOnce) {
+    if (worker !== undefined && isAtLimit(worker, { runsOn: places.onWorker, limitOf })) {
       throw new RunConflict(
         ModelFailure.WorkerBusy,
-        `Worker ${name} is running ${maxRunsAtOnce} runs, as many as it may at once. Try again when one ends.`,
+        `Worker ${worker.name}, where this run ran, is at its limit of ${limitOf(worker)} concurrent runs. Try again when one ends.`,
       );
     }
+    return places.take(worker?.id ?? workerId ?? LOCAL_WORKER_NAME, workspace.id);
   };
 
   /**
@@ -1287,11 +1319,16 @@ export function createRunService({
         const stretch = hearing.attach(listener, signal);
         run(segment, hearing, cancel.signal).then(
           (finished) => {
+            // Before anyone hears it ended, so the request that follows finds the places free.
+            segment.held.release();
             settle(finished);
             live.delete(segment.runId);
             hearing.endStretch(finished);
           },
-          (error: unknown) => hearing.failStretch(error),
+          (error: unknown) => {
+            segment.held.release();
+            hearing.failStretch(error);
+          },
         );
         return stretch;
       },
@@ -1315,14 +1352,19 @@ export function createRunService({
   };
 
   /**
-   * Picks the worker a new run goes to: one that offers its agent's model, among its workspace's pinned workers when it
-   * has any, preferring the one its conversation last ran on.
+   * Picks the worker a new run goes to, and holds its places there and in its workspace: one that offers its agent's
+   * model and is below its limit, among its workspace's pinned workers when it has any, preferring the one its
+   * conversation last ran on.
    *
    * @param input - The run.
-   * @returns The remote worker, or null for `local`.
-   * @throws {@link RunConflict} When no worker can take it, saying why of each.
+   * @returns The remote worker, or null for `local`, and the places held, which the caller frees unless the run starts.
+   * @throws {@link RunConflict} When its workspace is at its limit, or no worker can take it, saying why of each.
    */
-  const place = async ({ workspace, config, conversation }: RunInput): Promise<string | null> => {
+  const place = async ({
+    workspace,
+    config,
+    conversation,
+  }: RunInput): Promise<{ workerId: string | null; held: RunPlace }> => {
     const current = snapshot.current();
     const known = current.workers;
     const localId = [...known.values()].find((each) => each.name === LOCAL_WORKER_NAME)?.id ?? null;
@@ -1336,6 +1378,8 @@ export function createRunService({
         .limit(1);
       preferred = last === undefined ? null : (last.workerId ?? localId);
     }
+    // Nothing is awaited from here on, so the places are taken under the limits checked.
+    checkWorkspace(workspace);
     const callsRouter = config.baseUrl === MODELS_BASE_URL && config.model !== '';
     const placed = placeRun({
       model: callsRouter ? config.model : null,
@@ -1343,27 +1387,66 @@ export function createRunService({
       workers: known,
       isOnline: (workerId) => workers.registry.isOnline(workerId),
       offered: (workerId) => workers.registry.models(workerId),
-      runsOn: (workerId) =>
-        workerId === localId
-          ? [...live.values()].filter((going) => going.workerId === null).length
-          : workers.runsOn(workerId),
-      maxRunsAtOnce: workers.settings.maxRunsAtOnce,
+      runsOn: places.onWorker,
+      limitOf,
       preferred,
       hostHas: (name) => current.providers.has(name) || current.pools.has(name),
     });
     if (placed.ok === false) {
       throw new RunConflict(placed.failure, placed.message);
     }
-    return placed.worker.id === localId ? null : placed.worker.id;
+    const { id } = placed.worker;
+    return { workerId: id === localId ? null : id, held: places.take(id, workspace.id) };
+  };
+
+  /**
+   * Makes a run ready while it holds its places, and frees them unless the run started: its stretch frees them then.
+   *
+   * @typeParam Made - What making it ready gives: the run, or the one its key already started.
+   * @param held - The places.
+   * @param make - Makes it ready.
+   * @returns What `make` gave.
+   */
+  const withHeld = async <Made extends StartedRun | RepeatedRun>(
+    held: RunPlace,
+    make: () => Promise<Made>,
+  ): Promise<Made> => {
+    let isStarted = false;
+    try {
+      const made = await make();
+      isStarted = made.kind === 'started';
+      return made;
+    } finally {
+      if (isStarted === false) {
+        held.release();
+      }
+    }
   };
 
   const begin = async (input: RunInput): Promise<StartedRun | RepeatedRun> => {
-    const { workspace, agent, request, idempotency, conversation } = input;
+    const { conversation } = input;
     const isBusy = conversation !== null && (await busyRun(db, conversation.id)) !== null;
     if (isBusy) {
       await conversationBusy(conversation);
     }
-    const workerId = await place(input);
+    const { workerId, held } = await place(input);
+    return withHeld(held, () => beginOn(input, workerId, held));
+  };
+
+  /**
+   * Records a new run on the worker it was placed on, and starts its first stretch.
+   *
+   * @param input - The run.
+   * @param workerId - The remote worker, or null for `local`.
+   * @param held - Its places, which its stretch frees.
+   * @returns The run, or the one its key already started.
+   */
+  const beginOn = async (
+    input: RunInput,
+    workerId: string | null,
+    held: RunPlace,
+  ): Promise<StartedRun | RepeatedRun> => {
+    const { workspace, agent, request, idempotency, conversation } = input;
     const reached = await reachedTools(input, request.appTools, { workerId, servers: request.servers });
     let inserted: RunRow[];
     try {
@@ -1419,6 +1502,7 @@ export function createRunService({
       spent: { input: 0, output: 0 },
       layers: { systemText, appParts, servers, sampling },
       workerId,
+      held,
     });
     await bus.open(row.id);
     return handle;
@@ -1575,6 +1659,20 @@ export function createRunService({
     if (waiting.resume.parked === true) {
       return resumeParked(input, waiting);
     }
+    // It carries on where it ran, not where its workspace's runs go now.
+    const held = holdResume(input.workspace, waiting.workerId);
+    return withHeld(held, () => resumeOn(input, waiting, held));
+  };
+
+  /**
+   * Carries a waiting run on with the app's answers, on the worker it ran on.
+   *
+   * @param input - The request that answers it.
+   * @param waiting - The run.
+   * @param held - Its places, which its stretch frees.
+   * @returns The run.
+   */
+  const resumeOn = async (input: RunInput, waiting: WaitingRun, held: RunPlace): Promise<StartedRun> => {
     const { request, idempotency } = input;
     const state = waiting.resume;
     // The app sends its tools again with every request, as any OpenAI client does. One that doesn't keeps them.
@@ -1583,9 +1681,7 @@ export function createRunService({
     const appTools = isNewTools ? request.appTools : state.appTools;
     // Its artifact tool goes with them: the request's when it sent its tools, otherwise the one kept with theirs.
     const artifactTool = isNewTools ? request.artifactTool : (state.artifactTool ?? null);
-    // It carries on where it ran, not where its workspace's runs go now.
     const { workerId } = waiting;
-    checkWorker(workerId);
     const reached = await reachedTools(input, appTools, { workerId, servers: state.servers });
     const [row] = await db
       .update(runs)
@@ -1629,6 +1725,7 @@ export function createRunService({
         sampling: state.sampling,
       },
       workerId,
+      held,
     });
     await bus.open(row.id);
     return handle;
@@ -1729,6 +1826,7 @@ export function createRunService({
   return {
     bus,
     workers,
+    places,
     repeatOf,
     begin,
     waitingFor,

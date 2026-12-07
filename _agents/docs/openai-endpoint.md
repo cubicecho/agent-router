@@ -130,3 +130,4 @@ OpenAI's envelope, `{ error: { message, type, param, code } }`. Branch on `code`
 | 422 | `idempotency_key_reused` | the key started a run with another body |
 | 500 | `run_failed` | the run failed: the message says why, a provider's error included |
 | 503 | `worker_offline`, `worker_off`, `worker_busy`, `no_worker` | no [worker](workers.md) that offers the agent's model can take the run; the message says why of each. Nothing was recorded, so try again |
+| 503 | `workspace_busy` | the workspace is at its [limit of runs at once](workers.md#limit-the-runs-at-once). Nothing was recorded, so try again when a run ends |

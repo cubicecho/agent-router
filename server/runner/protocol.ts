@@ -111,6 +111,9 @@ export const offeredModelSchema = z.object({
 });
 export type OfferedModel = z.infer<typeof offeredModelSchema>;
 
+/** The most runs a worker older than {@link WorkerHello}'s `maxConcurrentRuns` runs at once. */
+export const OLDER_WORKER_RUN_LIMIT = 8;
+
 export const workerHelloSchema = z.object({
   /** The machine it runs on, as its owner would recognise it. */
   host: z.string().min(1),
@@ -129,6 +132,11 @@ export const workerHelloSchema = z.object({
    * which takes the runs of agents whose model is a provider's it is given.
    */
   models: z.array(offeredModelSchema).optional(),
+  /**
+   * The most runs its machine's owner lets it run at once, or null for no limit of its own. Absent, from a worker older
+   * than the field, it is {@link OLDER_WORKER_RUN_LIMIT}, past which such a worker fails a run it is sent.
+   */
+  maxConcurrentRuns: z.number().int().positive().nullable().optional(),
 });
 export type WorkerHello = z.infer<typeof workerHelloSchema>;
 

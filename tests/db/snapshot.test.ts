@@ -41,6 +41,7 @@ describe('the snapshot', () => {
       slug: 'min-agent',
       name: 'min-agent',
       workerIds: [],
+      maxConcurrentRuns: null,
     });
     expect(snapshot.keys.get(hashKey(secret))).toEqual({ keyId, workspaceId, expiresAt: null });
   });
@@ -55,6 +56,7 @@ describe('the snapshot', () => {
       enabled: true,
       providers: [],
       models: [],
+      maxConcurrentRuns: null,
     });
     expect([...snapshot.workerKeys]).toEqual([[hashKey(secret), { workerId }]]);
   });

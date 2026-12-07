@@ -1,6 +1,16 @@
 # Give agents tools with a worker
 
-The standalone host has no MCP servers of its own, so an agent's tools come from a worker: a program on another machine that runs the agent loop and its own MCP servers. This page covers making one, where runs go, pinning a workspace to workers, giving a worker providers, and what happens to runs when one goes away.
+The standalone host has no MCP servers of its own, so an agent's tools come from a worker: a program on another machine that runs the agent loop and its own MCP servers. This page covers making one, where runs go, pinning a workspace to workers, giving a worker providers, limiting the runs at once, and what happens to runs when one goes away.
+
+- [Make a worker](#make-a-worker)
+- [Start it](#start-it)
+- [Where runs go](#where-runs-go)
+- [Pin a workspace](#pin-a-workspace)
+- [Give a worker providers](#give-a-worker-providers)
+- [See what they offer](#see-what-they-offer)
+- [Turn one off](#turn-one-off)
+- [Limit the runs at once](#limit-the-runs-at-once)
+- [When none can take a run, or one goes away](#when-none-can-take-a-run-or-one-goes-away)
 
 ## Make a worker
 
@@ -80,13 +90,25 @@ Every agent of the workspace reaches all the worker's servers, as `<server>__<to
 gql '{"query":"mutation ($id: UUID!) { setWorkerEnabled(id: $id, enabled: false) { name enabled } }","variables":{"id":"<local id>"}}'
 ```
 
+## Limit the runs at once
+
+A remote worker runs at most 8 runs at once, and `local` has no limit. `setWorkerMaxConcurrentRuns` sets another limit for one, `local` included; null puts it back. A worker's own machine may hold it lower with `WORKER_MAX_CONCURRENT_RUNS`, which it says when it dials in, never higher. A workspace's `maxConcurrentRuns` caps its runs on every worker together; null, the default, is no limit. A copied workspace keeps it.
+
+```bash
+gql '{"query":"mutation ($id: UUID!) { setWorkerMaxConcurrentRuns(id: $id, maxConcurrentRuns: 4) { name concurrentRunLimit } }","variables":{"id":"<worker id>"}}'
+gql '{"query":"mutation ($id: UUID!) { updateWorkspace(where: { id: { eq: $id } }, set: { maxConcurrentRuns: 2 }) { slug maxConcurrentRuns } }","variables":{"id":"<workspace id>"}}'
+gql '{"query":"{ workers { id name concurrentRuns concurrentRunLimit } }"}'
+```
+
+A worker at its limit is passed over. A run past its workspace's limit is refused with 503 `workspace_busy`, and nothing is recorded. A run waiting on its app counts toward neither limit, and its resume is refused the same way while either is full, leaving it waiting. Runs are counted in the router's process, as they go. Select `id` with `concurrentRuns` or `concurrentRunLimit`.
+
 ## When none can take a run, or one goes away
 
 A refusal's code is the most hopeful reason among the workers that might have taken it, and the run is not recorded:
 
 | Code | The best of them |
 | --- | --- |
-| 503 `worker_busy` | is running 8 runs, as many as it may |
+| 503 `worker_busy` | is at its limit of runs at once ([Limit the runs at once](#limit-the-runs-at-once)) |
 | 503 `worker_offline` | is offline |
 | 503 `worker_off` | is turned off |
 | 503 `no_worker` | none offers the agent's model |

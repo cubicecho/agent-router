@@ -1,6 +1,6 @@
 import { id, moment } from '@cubicecho/server-kit/columns';
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 /** The built-in worker's name, kept for it: the agent loops that run inside the router process. */
 export const LOCAL_WORKER_NAME = 'local';
@@ -37,6 +37,11 @@ export const workers = pgTable(
     models: text('models').array().notNull().default(sql`'{}'::text[]`),
     /** Whether it takes runs. Off, a run that would go to it is refused, and its workspaces keep it. */
     enabled: boolean('enabled').notNull().default(true),
+    /**
+     * The most runs it may run at once, as a person set it. Null for `WORKER_DEFAULTS.maxConcurrentRuns`, or, on
+     * `local`, for no limit. A remote worker's own machine may hold it lower.
+     */
+    maxConcurrentRuns: integer('max_concurrent_runs'),
   },
   (table) => [
     uniqueIndex('uq_workers_name').on(table.name),
@@ -44,6 +49,7 @@ export const workers = pgTable(
     index('idx_workers_created_by').on(table.createdBy),
     // `local` is the one worker with no key: it runs inside the router, so nothing dials in as it.
     check('ck_workers_local_keyless', sql`(${table.name} = 'local') = (${table.keyHash} is null)`),
+    check('ck_workers_max_concurrent_runs', sql`${table.maxConcurrentRuns} >= 1`),
     check('ck_workers_key_prefix', sql`(${table.keyHash} is null) = (${table.keyPrefix} is null)`),
   ],
 );
