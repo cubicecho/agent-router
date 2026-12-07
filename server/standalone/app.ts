@@ -19,7 +19,7 @@ import { createSecretBox } from './secret-box.ts';
 export interface StandaloneAppDeps {
   /** The database, claimed, with agent-router's and the standalone host's migrations applied, and agents upgraded. */
   db: DB;
-  config: Pick<StandaloneConfig, 'secretKey' | 'secureLocalNet' | 'adminToken' | 'isProduction'>;
+  config: Pick<StandaloneConfig, 'secretKey' | 'secureLocalNet' | 'adminToken' | 'isProduction' | 'publicUrl'>;
   /** How providers are reached. */
   upstream?: typeof globalThis.fetch;
   /** Where the lifecycle port's notes go. */
@@ -52,6 +52,7 @@ export async function createStandaloneApp({ db, config, upstream, log }: Standal
     people: ports.people,
     providers,
     models,
+    publicUrl: config.publicUrl,
     secureLocalNet: config.secureLocalNet,
     isProduction: config.isProduction,
   });

@@ -30,7 +30,7 @@ afterAll(async () => {
 async function introspect(secureLocalNet: boolean): Promise<{ data?: unknown; errors?: { message: string }[] }> {
   const { app } = await createStandaloneApp({
     db,
-    config: { secretKey: null, secureLocalNet, adminToken: ADMIN_TOKEN, isProduction: true },
+    config: { secretKey: null, secureLocalNet, adminToken: ADMIN_TOKEN, isProduction: true, publicUrl: null },
     log: () => undefined,
   });
   const server = app.listen(0, '127.0.0.1');

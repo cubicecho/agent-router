@@ -1,9 +1,10 @@
 # Administer agents, workspaces and keys with GraphQL
 
-`/graphql` is the admin's API: providers, agents and their revisions, workspaces, which agents each may run, their keys, workers and runs. This page covers signing in, adding a provider, setting an agent up for an app, changing it, the limits on an operation, and the errors.
+`/graphql` is the admin's API: providers, agents and their revisions, workspaces, which agents each may run, their keys, workers and runs. This page covers signing in, adding a provider, the router's address, setting an agent up for an app, changing it, the limits on an operation, and the errors.
 
 - [Sign in](#sign-in)
 - [Add a provider](#add-a-provider)
+- [The router's address](#the-routers-address)
 - [Set an agent up for an app](#set-an-agent-up-for-an-app)
 - [The agent document](#the-agent-document)
 - [Change an agent](#change-an-agent)
@@ -32,9 +33,20 @@ A provider is an OpenAI-compatible model server, such as Ollama. An agent names 
 ```bash
 gql '{"query":"mutation { setProvider(name: \"ollama\", baseUrl: \"http://ollama.lan:11434/v1\") { id apiKeySet } }"}'
 gql '{"query":"{ providers { name baseUrl apiKeySet } }"}'
+gql '{"query":"{ providers(limit: 10, orderBy: { updatedAt: { direction: desc, priority: 1 } }) { name } }"}'
 ```
 
 `setProvider` adds the provider with that name, or changes it, and agents call it from the next request. `apiKey` is sent to that provider alone, as `Authorization: Bearer`. Left out, the provider keeps the key it has; an empty string removes it. Storing a key needs `AGENT_ROUTER_SECRET_KEY` on the host, and the key is encrypted with it. No field serves a key: `apiKeySet` says whether one is set. `models` lists what the provider serves at its `/models`, each with its `ref` as an agent names it (`<provider>/<id>`); it is read at most once a minute, and is empty when the provider can't be reached. `deleteProvider(name)` removes one, and the agents naming it stop running.
+
+`providers` pages like the other lists: `offset`, `limit` and `orderBy`, which sorts by `name`, `createdAt` or `updatedAt`, highest `priority` first, then by name. It takes no `where`.
+
+## The router's address
+
+`publicUrl` is where workers and apps reach the router, from `AGENT_ROUTER_PUBLIC_URL`, without a trailing slash. It is null when that is unset. A worker's `AGENT_ROUTER_URL` is this address ([Start it](workers.md#start-it)).
+
+```bash
+gql '{"query":"{ publicUrl }"}'
+```
 
 ## Set an agent up for an app
 

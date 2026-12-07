@@ -4,13 +4,13 @@ import { requireUser } from '../auth/caller.ts';
 import type { AgentContext } from '../core/context.ts';
 import { objectType } from '../graphql/object-type.ts';
 import type { StandaloneModels } from './models.ts';
-import { type ProviderStore, providerInput } from './providers.ts';
+import { type ProviderStore, providerInput, providerPageInput } from './providers.ts';
 import type { StandaloneProviderRow } from './tables.ts';
 
-// The standalone host's own fields beside agent-router's: its providers, which only a person reads or sets. They are
-// added after the package's permissions are applied, so each resolver checks its caller itself.
+// The standalone host's own fields beside agent-router's: its providers and its public address, which only a person
+// reads or sets. They are added after the package's permissions are applied, so each resolver checks its caller itself.
 
-const PROVIDERS_SDL = parse(`
+const HOST_SDL = parse(`
   "An OpenAI-compatible model server agents call, as their model names it: <name>/<model>."
   type Provider {
     id: UUID!
@@ -35,9 +35,18 @@ const PROVIDERS_SDL = parse(`
     contextLength: Int
   }
 
+  "How \`providers\` sorts: by each column named, highest priority first, then by name."
+  input ProviderOrderBy {
+    name: InnerOrder
+    createdAt: InnerOrder
+    updatedAt: InnerOrder
+  }
+
   extend type Query {
-    "Every provider, by name."
-    providers: [Provider!]!
+    "The providers, by name unless orderBy says otherwise. 50 unless limit asks for more, up to 500."
+    providers(offset: Int, limit: Int, orderBy: ProviderOrderBy): [Provider!]!
+    "Where workers and apps reach this router, from AGENT_ROUTER_PUBLIC_URL. Null when it is unset."
+    publicUrl: String
   }
 
   extend type Mutation {
@@ -52,19 +61,21 @@ const PROVIDERS_SDL = parse(`
 `);
 
 /**
- * Adds the providers' fields to agent-router's finished schema.
+ * Adds the standalone host's fields to agent-router's finished schema.
  *
  * @param schema - agent-router's schema, permissions applied.
  * @param store - The stored providers.
  * @param models - The models area, which lists each provider's models.
+ * @param publicUrl - Where workers and apps reach the router, or null when the host wasn't told.
  * @returns The schema the standalone host serves.
  */
-export function withProviderFields(
+export function withHostFields(
   schema: GraphQLSchema,
   store: ProviderStore,
   models: Pick<StandaloneModels, 'modelsOf'>,
+  publicUrl: string | null,
 ): GraphQLSchema {
-  const extended = extendSchema(schema, PROVIDERS_SDL);
+  const extended = extendSchema(schema, HOST_SDL);
   const queries = objectType(extended, 'Query').getFields();
   const mutations = objectType(extended, 'Mutation').getFields();
   const providerFields = objectType(extended, 'Provider').getFields();
@@ -79,11 +90,16 @@ export function withProviderFields(
 
   queries.providers.resolve = (
     _parent: unknown,
-    _args: unknown,
+    args: unknown,
     ctx: AgentContext,
   ): Promise<StandaloneProviderRow[]> => {
     requireUser(ctx.caller);
-    return store.list();
+    return store.page(parseOrThrow(providerPageInput, args));
+  };
+
+  queries.publicUrl.resolve = (_parent: unknown, _args: unknown, ctx: AgentContext): string | null => {
+    requireUser(ctx.caller);
+    return publicUrl;
   };
 
   mutations.setProvider.resolve = async (_parent: unknown, args: unknown, ctx: AgentContext) => {

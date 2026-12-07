@@ -1,5 +1,5 @@
-import { badInput } from '@cubicecho/server-kit/graphql';
-import { asc, eq, sql } from 'drizzle-orm';
+import { badInput, OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { errorMessage } from '../core/error-message.ts';
 import { nameSchema } from '../core/names.ts';
@@ -28,10 +28,43 @@ export const providerInput = z.object({
 });
 export type ProviderInput = z.infer<typeof providerInput>;
 
+const { defaultPageSize, maxPageSize } = OPERATION_LIMIT_DEFAULTS;
+
+/** The columns `providers` sorts by. None can be null, so an order's `nulls` changes nothing. */
+const PROVIDER_ORDER_COLUMNS = ['name', 'createdAt', 'updatedAt'] as const;
+
+/** One column's order, as the generated lists' `InnerOrder` gives it. */
+const columnOrder = z
+  .object({
+    direction: z.enum(['asc', 'desc']),
+    priority: z.number().int(),
+    nulls: z.string().nullish(),
+    matchFilterOrder: z.boolean().nullish(),
+  })
+  .refine((order) => order.matchFilterOrder !== true, {
+    message: '`providers` takes no `where`, so it has no filter order to sort by.',
+  });
+
+/** What `providers` takes: a page, as the generated lists take one. */
+export const providerPageInput = z.object({
+  offset: z.number().int().min(0, "'offset' must not be negative.").nullish(),
+  limit: z
+    .number()
+    .int()
+    .min(0, "'limit' must not be negative.")
+    .max(maxPageSize, { error: (issue) => `'limit' of ${issue.input} exceeds the maximum of ${maxPageSize}.` })
+    .nullish(),
+  orderBy: z.partialRecord(z.enum(PROVIDER_ORDER_COLUMNS), columnOrder.nullish()).nullish(),
+});
+export type ProviderPageInput = z.infer<typeof providerPageInput>;
+
 /** The standalone host's providers, read and written. */
 export interface ProviderStore {
-  /** Every provider, by name, as the API serves them: no key. */
-  list: () => Promise<StandaloneProviderRow[]>;
+  /**
+   * One page of providers, as the API serves them: no key. Sorted by name unless `orderBy` names columns, highest
+   * priority first, then by name; `defaultPageSize` rows unless `limit` asks for another number.
+   */
+  page: (input: ProviderPageInput) => Promise<StandaloneProviderRow[]>;
   /** Every provider with its key opened, for the models area. A key that can't be opened is left off, with a warning. */
   readAll: () => Promise<ProviderConfig[]>;
   /** Creates the provider with that name, or changes it. */
@@ -82,7 +115,21 @@ export function createProviderStore(
   const list = () => db.select().from(standaloneProviders).orderBy(asc(standaloneProviders.name));
 
   return {
-    list,
+    page: ({ offset, limit, orderBy }) => {
+      const named = PROVIDER_ORDER_COLUMNS.flatMap((column) => {
+        const order = orderBy?.[column];
+        return order === undefined || order === null ? [] : [{ column, ...order }];
+      })
+        .sort((a, b) => b.priority - a.priority)
+        .map(({ column, direction }) => (direction === 'desc' ? desc : asc)(standaloneProviders[column]));
+      // A name is unique, so it settles every tie and a page always holds the same rows.
+      return db
+        .select()
+        .from(standaloneProviders)
+        .orderBy(...named, asc(standaloneProviders.name))
+        .limit(limit ?? defaultPageSize)
+        .offset(offset ?? 0);
+    },
     readAll: async () =>
       (await list()).map((row) => {
         const apiKey = keyOf(row);

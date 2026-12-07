@@ -20,6 +20,8 @@ import { closeTestDb, createTestDb, portOf, type TestDb } from '../helpers.ts';
 const ADMIN_TOKEN = 'test-admin-token';
 /** The fake provider's key, which only the provider may see. */
 const PROVIDER_KEY = 'sk-provider';
+/** Where the router says workers and apps reach it. */
+const PUBLIC_URL = 'http://agent-router.lan:3100';
 /** What the providers' keys are encrypted with. */
 const SECRET_KEY = 'test-secret-key-0123456789';
 /** The stdio fixture, as the worker's own local server. */
@@ -164,6 +166,7 @@ beforeAll(async () => {
       secureLocalNet: false,
       adminToken: ADMIN_TOKEN,
       isProduction: false,
+      publicUrl: PUBLIC_URL,
     },
     log: () => undefined,
   });
@@ -200,7 +203,7 @@ describe('agent-router on its own', () => {
 
   it('refuses /graphql to a request with no admin token', async () => {
     for (const headers of [{}, { authorization: 'Bearer wrong-token' }] as Record<string, string>[]) {
-      for (const query of ['{ agents { id } }', '{ providers { name } }']) {
+      for (const query of ['{ agents { id } }', '{ providers { name } }', '{ publicUrl }']) {
         const response = await fetch(`${base}/graphql`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...headers },
@@ -246,6 +249,37 @@ describe('agent-router on its own', () => {
     const { deleteProvider } = await asAdmin('mutation { deleteProvider(name: "spare") }');
     expect(deleteProvider).toBe(true);
     expect(standalone?.router.snapshot.current().providers.has('spare')).toBe(false);
+  });
+
+  it('pages and sorts the providers as the generated lists do', async () => {
+    for (const name of ['alpha', 'zulu']) {
+      await asAdmin('mutation ($name: String!) { setProvider(name: $name, baseUrl: "http://127.0.0.1:1/v1") { id } }', {
+        name,
+      });
+    }
+    try {
+      const names = async (args: string) =>
+        (await asAdmin(`{ providers${args} { name } }`)).providers.map(({ name }: { name: string }) => name);
+      expect(await names('')).toEqual(['alpha', 'fake', 'zulu']);
+      expect(await names('(orderBy: { name: { direction: desc, priority: 1 } })')).toEqual(['zulu', 'fake', 'alpha']);
+      // `fake` was created first, so it leads; the other two follow by name.
+      expect(await names('(orderBy: { createdAt: { direction: asc, priority: 1 } })')).toEqual([
+        'fake',
+        'alpha',
+        'zulu',
+      ]);
+      expect(await names('(limit: 1, offset: 1)')).toEqual(['fake']);
+      await expect(names('(limit: 501)')).rejects.toThrow("'limit' of 501 exceeds the maximum of 500.");
+      await expect(names('(offset: -1)')).rejects.toThrow("'offset' must not be negative.");
+    } finally {
+      for (const name of ['alpha', 'zulu']) {
+        await asAdmin('mutation ($name: String!) { deleteProvider(name: $name) }', { name });
+      }
+    }
+  });
+
+  it('serves the address workers and apps reach it at', async () => {
+    expect(await asAdmin('{ publicUrl }')).toEqual({ publicUrl: PUBLIC_URL });
   });
 
   it('sets an agent, a workspace and its key up through /graphql', async () => {
