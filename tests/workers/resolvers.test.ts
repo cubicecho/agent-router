@@ -5,6 +5,7 @@ import { readWorkerCaller } from '../../server/auth/caller.ts';
 import { hashKey } from '../../server/auth/keys.ts';
 import { ADMIN_ROLES } from '../../server/core/admin-roles.ts';
 import { CALLER_RUN, CALLER_WORKER, type UserCaller } from '../../server/core/context.ts';
+import { WORKER_DEFAULTS } from '../../server/core/defaults.ts';
 import { WORKER_KEY_PREFIX } from '../../server/core/wire.ts';
 import { runs } from '../../server/db/tables/runs.ts';
 import { LOCAL_WORKER_NAME, workers } from '../../server/db/tables/workers.ts';
@@ -342,6 +343,53 @@ describe('the models workers offer', () => {
   });
 });
 
+describe('the limits of concurrent runs', () => {
+  const LIMIT_WORKER = `mutation ($id: UUID!, $max: Int) {
+    setWorkerMaxConcurrentRuns(id: $id, maxConcurrentRuns: $max) { id maxConcurrentRuns concurrentRunLimit }
+  }`;
+  const LIMIT_WORKSPACE = `mutation ($id: UUID!, $max: Int) {
+    updateWorkspace(where: { id: { eq: $id } }, set: { maxConcurrentRuns: $max }) { maxConcurrentRuns }
+  }`;
+
+  it('are set and cleared on a worker, local included, and go into the snapshot', async () => {
+    const { id } = await addWorker();
+    const limits = '{ workers { id name concurrentRuns concurrentRunLimit } }';
+    // A remote worker nobody set one for, and that never dialled in, has the default; local has none.
+    expect((await client.expectOk(limits)).workers).toEqual([
+      { id: localId, name: LOCAL_WORKER_NAME, concurrentRuns: 0, concurrentRunLimit: null },
+      { id, name: 'gpu-box', concurrentRuns: 0, concurrentRunLimit: WORKER_DEFAULTS.maxConcurrentRuns },
+    ]);
+    for (const workerId of [id, localId]) {
+      const { setWorkerMaxConcurrentRuns } = await client.expectOk(LIMIT_WORKER, { id: workerId, max: 12 });
+      expect(setWorkerMaxConcurrentRuns).toMatchObject({ maxConcurrentRuns: 12, concurrentRunLimit: 12 });
+      expect((await client.snapshot()).current().workers.get(workerId)?.maxConcurrentRuns).toBe(12);
+      await client.expectOk(LIMIT_WORKER, { id: workerId, max: null });
+      expect((await client.snapshot()).current().workers.get(workerId)?.maxConcurrentRuns).toBeNull();
+    }
+  });
+
+  it('are set on a workspace, go into the snapshot, and are copied with it', async () => {
+    const { updateWorkspace } = await client.expectOk(LIMIT_WORKSPACE, { id: workspaceId, max: 2 });
+    expect(updateWorkspace).toEqual({ maxConcurrentRuns: 2 });
+    expect((await client.snapshot()).current().workspaces.get(workspaceId)?.maxConcurrentRuns).toBe(2);
+    const copy = `mutation ($id: UUID!) {
+      copyWorkspace(fromWorkspaceId: $id, slug: "copy", name: "Copy") { maxConcurrentRuns }
+    }`;
+    expect((await client.expectOk(copy, { id: workspaceId })).copyWorkspace.maxConcurrentRuns).toBe(2);
+  });
+
+  it.each([0, -1])('refuse %d', async (max) => {
+    const { id } = await addWorker();
+    expect((await client.expectError(LIMIT_WORKER, { id, max })).code).toBe(ErrorCode.BadUserInput);
+    expect((await client.expectError(LIMIT_WORKSPACE, { id: workspaceId, max })).code).toBe(ErrorCode.BadUserInput);
+  });
+
+  it('answer NOT_FOUND for a worker that does not exist', async () => {
+    const { code } = await client.expectError(LIMIT_WORKER, { id: '00000000-0000-4000-8000-000000000000', max: 1 });
+    expect(code).toBe(ErrorCode.NotFound);
+  });
+});
+
 describe('who reaches workers', () => {
   it('is people only: a workspace key and an agent run with every role are refused', async () => {
     const { id } = await addWorker();
@@ -368,6 +416,8 @@ describe('who reaches workers', () => {
       [ATTACH, { workerId: id, name: 'fake' }],
       [DETACH, { workerId: id, name: 'fake' }],
       [OFFERED, {}],
+      ['mutation ($id: UUID!) { setWorkerMaxConcurrentRuns(id: $id, maxConcurrentRuns: 1) { id } }', { id }],
+      ['{ workers { id concurrentRuns concurrentRunLimit } }', {}],
     ];
     await db
       .insert(runs)

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { concurrentRunsSchema } from '../core/concurrent-runs.ts';
 import { WORKSPACE_DEFAULTS } from '../core/defaults.ts';
 import { nameSchema } from '../core/names.ts';
 
@@ -11,6 +12,8 @@ export const workspaceInput = z
     slug: nameSchema('Slug'),
     name: z.string().trim().min(1, 'Name cannot be empty.').max(maxNameLength, 'Name is too long.'),
     description: z.string().max(maxDescriptionLength, 'Description is too long.'),
+    /** The most of its runs that may run at once, on every worker together. null for no limit. */
+    maxConcurrentRuns: concurrentRunsSchema.nullable(),
   })
   .partial();
 

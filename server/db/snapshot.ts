@@ -20,6 +20,8 @@ export interface SnapshotWorkspace {
   name: string;
   /** The workers its runs are pinned to, in its order. Empty for any worker that offers the agent's model. */
   workerIds: readonly string[];
+  /** The most of its runs that may run at once, on every worker together. Null for no limit. */
+  maxConcurrentRuns: number | null;
 }
 
 /** A worker as the gateways see it. */
@@ -32,6 +34,8 @@ export interface SnapshotWorker {
   providers: readonly string[];
   /** The models its own loop offers, as `<provider>/<model>`, as its last hello said. Empty on the standard loop. */
   models: readonly string[];
+  /** The most runs it may run at once, as a person set it. Null when nobody has. */
+  maxConcurrentRuns: number | null;
 }
 
 /** A worker key as the worker doors see it, found by its hash. */
@@ -147,7 +151,14 @@ export async function loadSnapshot(db: DB, readHostView: ReadHostView): Promise<
     disabledToolRows,
     host,
   ] = await Promise.all([
-    db.select({ id: workspaces.id, slug: workspaces.slug, name: workspaces.name }).from(workspaces),
+    db
+      .select({
+        id: workspaces.id,
+        slug: workspaces.slug,
+        name: workspaces.name,
+        maxConcurrentRuns: workspaces.maxConcurrentRuns,
+      })
+      .from(workspaces),
     db
       .select({ workspaceId: workspaceWorkers.workspaceId, workerId: workspaceWorkers.workerId })
       .from(workspaceWorkers)
@@ -167,6 +178,7 @@ export async function loadSnapshot(db: DB, readHostView: ReadHostView): Promise<
         keyHash: workers.keyHash,
         enabled: workers.enabled,
         models: workers.models,
+        maxConcurrentRuns: workers.maxConcurrentRuns,
       })
       .from(workers),
     db
@@ -249,9 +261,9 @@ export async function loadSnapshot(db: DB, readHostView: ReadHostView): Promise<
     ),
     keys: new Map(keyRows.map(({ hash, ...key }) => [hash, key])),
     workers: new Map(
-      workerRows.map(({ id, name, enabled, models }) => {
+      workerRows.map(({ id, name, enabled, models, maxConcurrentRuns }) => {
         const providers = providerRows.filter((row) => row.workerId === id).map((row) => row.name);
-        return [id, { id, name, enabled, providers, models }];
+        return [id, { id, name, enabled, providers, models, maxConcurrentRuns }];
       }),
     ),
     workerKeys: new Map(

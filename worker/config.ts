@@ -54,6 +54,11 @@ const workerEnvSchema = z.object({
   WORKER_ROOT: z.string().optional(),
   WORKER_CONFIG: z.string().optional(),
   WORKER_HOST: z.string().optional(),
+  WORKER_MAX_CONCURRENT_RUNS: z
+    .string()
+    .regex(/^[1-9]\d*$/, 'WORKER_MAX_CONCURRENT_RUNS must be a whole number, 1 or more.')
+    .optional()
+    .or(z.literal('')),
 });
 
 /** What the worker program runs with. */
@@ -72,6 +77,11 @@ export interface WorkerConfig {
    */
   hostWarning?: string;
   /** Its own servers, by name, with each command server's `cwd` made absolute. */
+  /**
+   * The most runs it runs at once, whatever the router's limit, from `WORKER_MAX_CONCURRENT_RUNS`. It says it in its
+   * hello, so the router sends no more. Absent for no limit of its own.
+   */
+  maxConcurrentRuns?: number;
   servers: Record<string, LocalServerConfig>;
 }
 
@@ -180,7 +190,14 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.c
   if (parsed.success === false) {
     throw new WorkerConfigError(describeIssues(parsed.error));
   }
-  const { AGENT_ROUTER_URL, AGENT_ROUTER_WORKER_KEY, WORKER_ROOT, WORKER_CONFIG, WORKER_HOST } = parsed.data;
+  const {
+    AGENT_ROUTER_URL,
+    AGENT_ROUTER_WORKER_KEY,
+    WORKER_ROOT,
+    WORKER_CONFIG,
+    WORKER_HOST,
+    WORKER_MAX_CONCURRENT_RUNS,
+  } = parsed.data;
   const root = absolutePath(WORKER_ROOT || join(homedir(), DEFAULT_ROOT_FOLDER), cwd);
   try {
     mkdirSync(root, { recursive: true });
@@ -197,5 +214,6 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.c
     host,
     servers,
     ...(hostWarning === null ? {} : { hostWarning }),
+    ...(WORKER_MAX_CONCURRENT_RUNS ? { maxConcurrentRuns: Number(WORKER_MAX_CONCURRENT_RUNS) } : {}),
   };
 }

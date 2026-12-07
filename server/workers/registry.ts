@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { errorMessage } from '../core/error-message.ts';
 import type { DB } from '../db/client.ts';
 import { workers } from '../db/tables/workers.ts';
-import type { ChannelMessage, LocalServer, WorkerHello } from '../runner/protocol.ts';
+import { type ChannelMessage, type LocalServer, OLDER_WORKER_RUN_LIMIT, type WorkerHello } from '../runner/protocol.ts';
 
 /**
  * Names the models a hello says its worker's own loop offers.
@@ -79,6 +79,13 @@ export interface WorkerRegistry {
    * @returns Its host, or null for one that hasn't said.
    */
   host(workerId: string): string | null;
+  /**
+   * The most runs a worker's own machine lets it run at once, as its last hello said.
+   *
+   * @param workerId - The worker.
+   * @returns The limit, or null for one with none, or that hasn't said hello.
+   */
+  ownRunLimit(workerId: string): number | null;
   /**
    * Sends a worker one message down its channel.
    *
@@ -161,6 +168,15 @@ export function createWorkerRegistry(db: DB): WorkerRegistry {
       return hello === undefined ? [] : offeredRefs(hello);
     },
     host: (workerId) => hellos.get(workerId)?.host ?? null,
+    ownRunLimit: (workerId) => {
+      const hello = hellos.get(workerId);
+      if (hello === undefined) {
+        return null;
+      }
+      // Left out, the hello is from a worker that turns down runs past its old cap of its own; null is no limit.
+      const { maxConcurrentRuns = OLDER_WORKER_RUN_LIMIT } = hello;
+      return maxConcurrentRuns;
+    },
     send(workerId, message) {
       const channel = channels.get(workerId);
       if (channel === undefined) {

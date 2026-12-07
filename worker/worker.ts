@@ -77,7 +77,7 @@ export interface RunningWorker {
  * @returns The running worker.
  */
 export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): Promise<RunningWorker> {
-  const { url, key, root, host, servers, hostWarning } = config;
+  const { url, key, root, host, servers, hostWarning, maxConcurrentRuns = null } = config;
   const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, git, settings = {}, workdir, models } = deps;
   if (hostWarning !== undefined) {
     console.warn(`[worker] ${hostWarning}`);
@@ -91,6 +91,7 @@ export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): 
       version: workerVersion(),
       servers: local.listing(),
       runs: runs.ids(),
+      maxConcurrentRuns,
       ...(models === undefined || models.length === 0 ? {} : { models: [...models] }),
     };
     const response = await fetch(`${url}${WORKERS_PATH}${WorkerDoor.Hello}`, {
@@ -120,7 +121,7 @@ export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): 
     },
     settings,
   );
-  const runs = createRunHost({ url, key, local, runtime, fetch }, settings);
+  const runs = createRunHost({ url, key, local, runtime, fetch, maxConcurrentRuns }, settings);
   const onMessage = (message: ChannelMessage): void => {
     if (message.type === ChannelMessageType.Assign) {
       runs.assign(message.assignment);

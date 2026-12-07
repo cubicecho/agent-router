@@ -223,9 +223,17 @@ describe('the worker program', () => {
     expect(router.finishes.has('run-4b')).toBe(false);
   });
 
-  it('finishes an assignment past its cap at once, as busy', async () => {
+  it('says its own limit in its hello, and null unless it is set', async () => {
+    await start();
+    expect(router.hellos[0]?.maxConcurrentRuns).toBeNull();
+    await worker?.stop();
+    await start({ config: { maxConcurrentRuns: 3 } });
+    await vi.waitFor(() => expect(router.hellos.at(-1)?.maxConcurrentRuns).toBe(3));
+  });
+
+  it('finishes an assignment past its own limit at once, as busy', async () => {
     router.replies.push(HANG);
-    await start({ deps: { settings: { maxRunsAtOnce: 1 } } });
+    await start({ config: { maxConcurrentRuns: 1 } });
     router.send(ChannelMessageType.Assign, { assignment: assignment('run-5') });
     await vi.waitFor(() => expect(router.modelCalls.length).toBe(1));
     router.send(ChannelMessageType.Assign, { assignment: assignment('run-6') });

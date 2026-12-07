@@ -131,8 +131,11 @@ export interface WorkerSettings {
   eventBatchSize: number;
   /** How long a worker holds run events before it sends them together. */
   eventFlushMs: number;
-  /** The most runs one remote worker runs at once. A run past it is refused as `worker_busy`. */
-  maxRunsAtOnce: number;
+  /**
+   * The most runs one remote worker runs at once, unless a person set another limit for it. `local` has none unless
+   * one is set. A worker at its limit is passed over; when every worker is, a run is refused as `worker_busy`.
+   */
+  maxConcurrentRuns: number;
   /** How long a worker told to cancel a run may take to finish it before the router ends it itself. */
   cancelGraceMs: number;
   /** Largest JSON body the worker doors accept, as `express.json` reads it: a model call carries the transcript. */
@@ -149,7 +152,7 @@ export const WORKER_DEFAULTS: Readonly<WorkerSettings> = Object.freeze({
   reconnectGraceMs: 60_000,
   eventBatchSize: 100,
   eventFlushMs: 250,
-  maxRunsAtOnce: 8,
+  maxConcurrentRuns: 8,
   cancelGraceMs: 10_000,
   bodyLimit: '8mb',
   doorKeepAliveMs: 30_000,
