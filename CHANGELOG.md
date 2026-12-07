@@ -1,3 +1,19 @@
+# [0.18.0](https://github.com/cubicecho/agent-router/compare/v0.17.0...v0.18.0) (2026-12-07)
+
+### Features
+
+* **worker:** drop built-in workdir; ship a default WORKER_CONFIG with ${WORKER_ROOT} ([786f564](https://github.com/cubicecho/agent-router/commit/786f5646ab52ec99a75c9b1f47f8b07c6f7c8264)), closes [#28](https://github.com/cubicecho/agent-router/issues/28)
+
+### BREAKING CHANGES
+
+* **worker:** the worker has no built-in workdir server. Prompts that
+  call workdir__open_repo or workdir__list_dir stop working: use
+  git__git_clone (and git__git_worktree) from cyanheads/git-mcp-server and
+  files__list_directory from @modelcontextprotocol/server-filesystem, as in
+  the shipped worker-config.example.json. WorkerDeps loses `git` and
+  `workdir`, and a config server named "workdir" is now started like any
+  other.
+
 # [0.17.0](https://github.com/cubicecho/agent-router/compare/v0.16.0...v0.17.0) (2026-12-07)
 
 ### Features
