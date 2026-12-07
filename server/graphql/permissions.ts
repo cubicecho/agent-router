@@ -99,6 +99,8 @@ export const permissions: PermissionsMap = {
   Query: {
     '*': isUser,
     ...grantedFields(FIELD_GRANTS.Query),
+    // People only: no admin-server role reaches the workers waiting to join.
+    joinRequests: isUser,
   },
   // A run's live events are for people. An app reads its runs at /runs.
   Subscription: {
@@ -123,6 +125,9 @@ export const permissions: PermissionsMap = {
     setWorkspaceWorkers: isUser,
     attachProvider: isUser,
     detachProvider: isUser,
+    // People only: approving one makes a worker, which a run could then be sent to.
+    approveJoin: isUser,
+    rejectJoin: isUser,
     promoteRevision: isUser,
     setAgentAutoPromote: isUser,
     deleteAgent: isUser,
@@ -146,6 +151,7 @@ export const permissions: PermissionsMap = {
   Conversation: isUser,
   Worker: isUser,
   WorkerProvider: isUser,
+  JoinRequest: isUser,
   OfferedModel: isUser,
   Workspace: isUser,
   WorkspaceWorker: isUser,

@@ -9,6 +9,7 @@
  * It lives beside the runner, not in `workers/`, because the worker program imports it without the router.
  */
 import { z } from 'zod';
+import { JoinStatus } from '../core/join.ts';
 import { nameSchema } from '../core/names.ts';
 import type { RunAssignment, RunOutcome } from './assignment.ts';
 
@@ -31,6 +32,10 @@ export const WorkerDoor = {
   Events: '/events',
   /** `POST` the stretch's {@link RunOutcome}. */
   Finish: '/finish',
+  /** `POST` a {@link JoinAsk}, with no key: a worker asking to join. Answered with a {@link JoinAnswer}. */
+  Join: '/join',
+  /** `POST` a {@link JoinCollect}, with no key: how the request is, and its key once approved. A {@link JoinAnswer}. */
+  JoinCollect: '/join/collect',
 } as const;
 export type WorkerDoor = (typeof WorkerDoor)[keyof typeof WorkerDoor];
 
@@ -139,6 +144,38 @@ export const workerHelloSchema = z.object({
   maxConcurrentRuns: z.number().int().positive().nullable().optional(),
 });
 export type WorkerHello = z.infer<typeof workerHelloSchema>;
+
+/** A worker with no key asking to join, for an admin to approve. */
+export const joinAskSchema = z.object({
+  /** The machine it runs on, as its owner would recognise it. */
+  host: z.string().min(1),
+  /** The worker program's version. */
+  version: z.string().min(1),
+  /** The names of the servers it offers runs. */
+  servers: z.array(z.string().min(1)),
+  /** SHA-256 of its join secret, in hex. The secret itself is sent only to collect. */
+  secretHash: z.string().regex(/^[0-9a-f]{64}$/, "secretHash is the join secret's SHA-256, in lower-case hex."),
+});
+export type JoinAsk = z.infer<typeof joinAskSchema>;
+
+/** A worker asking how its request is, with the secret whose hash it asked with. */
+export const joinCollectSchema = z.object({ secret: z.string().min(1) });
+export type JoinCollect = z.infer<typeof joinCollectSchema>;
+
+/**
+ * How a join request is. `approved` carries the worker key, and only once: every collect after it is `collected`.
+ */
+export type JoinAnswer =
+  | { status: typeof JoinStatus.Approved; key: string; worker: string }
+  | { status: Exclude<JoinStatus, typeof JoinStatus.Approved> };
+
+/** A join answer as the worker reads it. */
+export const joinAnswerSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal(JoinStatus.Approved), key: z.string().min(1), worker: z.string().min(1) }),
+  z.object({
+    status: z.enum([JoinStatus.Waiting, JoinStatus.Rejected, JoinStatus.Expired, JoinStatus.Collected]),
+  }),
+]);
 
 /** A call to one of the router's servers, made for the run. */
 export const routerToolCallSchema = z.object({

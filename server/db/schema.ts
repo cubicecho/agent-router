@@ -5,6 +5,7 @@ export * from './tables/agents.ts';
 export * from './tables/conversations.ts';
 export * from './tables/run-events.ts';
 export * from './tables/runs.ts';
+export * from './tables/worker-join-requests.ts';
 export * from './tables/worker-providers.ts';
 export * from './tables/workers.ts';
 export * from './tables/workspace-agent-disabled-servers.ts';

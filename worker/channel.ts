@@ -3,7 +3,7 @@ import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { z } from 'zod';
 import { WORKER_DEFAULTS, type WorkerSettings } from '../server/core/defaults.ts';
 import { errorMessage } from '../server/core/error-message.ts';
-import { MS_PER_SECOND } from '../server/core/wire.ts';
+import { HttpStatus, MS_PER_SECOND } from '../server/core/wire.ts';
 import type { RunAssignment } from '../server/runner/assignment.ts';
 import { type ChannelMessage, ChannelMessageType, WORKERS_PATH, WorkerDoor } from '../server/runner/protocol.ts';
 import { WORKER_PROGRAM_DEFAULTS, type WorkerProgramSettings } from './defaults.ts';
@@ -33,6 +33,11 @@ export interface ChannelOptions {
   onOpen: () => Promise<void>;
   /** Hears each assign and cancel, in order. */
   onMessage: (message: ChannelMessage) => void;
+  /**
+   * Hears that the router refused the key, with 401. Given, the channel stops dialling then. Left out, it dials on, as
+   * for any other answer.
+   */
+  onUnauthorized?: () => void;
   /**
    * Makes the requests.
    *
@@ -110,7 +115,7 @@ export function openChannel(
   options: ChannelOptions,
   overrides: Partial<WorkerSettings & WorkerProgramSettings> = {},
 ): Channel {
-  const { url, key, onOpen, onMessage, fetch = globalThis.fetch } = options;
+  const { url, key, onOpen, onMessage, onUnauthorized, fetch = globalThis.fetch } = options;
   const settings = { ...WORKER_DEFAULTS, ...WORKER_PROGRAM_DEFAULTS, ...overrides };
   const deadAfterMs = settings.heartbeatMs * settings.silentHeartbeats;
   const channelUrl = `${url}${WORKERS_PATH}${WorkerDoor.Channel}`;
@@ -120,9 +125,9 @@ export function openChannel(
   /**
    * Holds one connection open until it drops.
    *
-   * @returns Resolves with why it dropped, and whether it got as far as its hello.
+   * @returns Resolves with why it dropped, whether it got as far as its hello, and whether the key was refused.
    */
-  const hold = async (): Promise<{ reason: string; opened: boolean }> => {
+  const hold = async (): Promise<{ reason: string; opened: boolean; isRefused?: boolean }> => {
     let opened = false;
     const connection = new AbortController();
     let watchdog: NodeJS.Timeout | undefined;
@@ -143,7 +148,8 @@ export function openChannel(
       const { body } = response;
       if (response.ok === false || body === null) {
         await response.body?.cancel().catch(() => undefined);
-        return { reason: `the router answered ${response.status}`, opened };
+        const isRefused = response.status === HttpStatus.Unauthorized;
+        return { reason: `the router answered ${response.status}`, opened, isRefused };
       }
       await onOpen();
       isOpen = true;
@@ -172,8 +178,13 @@ export function openChannel(
   const loop = async (): Promise<void> => {
     let waitMs = settings.reconnectMinMs;
     while (stopping.signal.aborted === false) {
-      const { reason, opened } = await hold();
+      const { reason, opened, isRefused = false } = await hold();
       if (stopping.signal.aborted) {
+        return;
+      }
+      if (isRefused && onUnauthorized !== undefined) {
+        console.warn('[worker] the router refused the worker key.');
+        onUnauthorized();
         return;
       }
       // A channel that opened has dropped, rather than failed to dial: start the waits again from the shortest.

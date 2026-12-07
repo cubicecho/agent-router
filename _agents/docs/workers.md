@@ -1,9 +1,10 @@
 # Give agents tools with a worker
 
-A worker is a program on another machine that runs the agent loop and its own MCP servers, so an agent's tools can come from there as well as from its workspace's [mcp-router link](graphql-admin.md#link-a-workspace-to-mcp-router). This page covers making one, where runs go, pinning a workspace to workers, giving a worker providers, limiting the runs at once, and what happens to runs when one goes away.
+A worker is a program on another machine that runs the agent loop and its own MCP servers, so an agent's tools can come from there as well as from its workspace's [mcp-router link](graphql-admin.md#link-a-workspace-to-mcp-router). This page covers making one, letting one ask to join, where runs go, pinning a workspace to workers, giving a worker providers, limiting the runs at once, and what happens to runs when one goes away.
 
 - [Make a worker](#make-a-worker)
 - [Start it](#start-it)
+- [Let a worker ask to join](#let-a-worker-ask-to-join)
 - [Where runs go](#where-runs-go)
 - [Pin a workspace](#pin-a-workspace)
 - [Give a worker providers](#give-a-worker-providers)
@@ -40,6 +41,46 @@ WORKER_CONFIG=./worker.json agent-router-worker
 In a container, set `WORKER_HOST` to the machine's name: the container's own host name is its id, and that is what the router would show as the worker's `host`.
 
 From a checkout, `npm run worker` is the same program. The package's own pages cover [its environment](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/01-install.md), [its servers](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/local-servers.md) and [a custom loop](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/custom-loop.md).
+
+## Let a worker ask to join
+
+A worker started with `AGENT_ROUTER_JOIN=1` and no key asks the router to join, and collects its own key once you
+approve it. It logs a join code:
+
+```text
+[worker] asking http://agent-router.lan:3100 to join as gpu-box, with join code K7QF-3M2X
+```
+
+List the requests waiting, then approve one with a name and that code, or reject it:
+
+```bash
+gql '{"query":"{ joinRequests { id code host address version servers requestedAt expiresAt } }"}'
+gql '{"query":"mutation ($id: UUID!) { approveJoin(id: $id, name: \"gpu-box\", code: \"K7QF-3M2X\") { id name } }","variables":{"id":"<request id>"}}'
+gql '{"query":"mutation ($id: UUID!) { rejectJoin(id: $id) }","variables":{"id":"<request id>"}}'
+```
+
+`approveJoin` makes the worker as `createWorker` does. The worker collects its key on its next poll, a few seconds
+later, saves it in its work root and dials in. The key is handed over once, and made only then: no key is stored.
+
+- **The code.** Compare `code` with the worker's log before approving: it is read from the worker's secret, so a
+  request someone else made has another one. The standalone host refuses an approval without the code, or with a wrong
+  one. With `SECURE_LOCAL_NET` on, anyone on the network is the admin, so the code is only shown, and a wrong one is
+  still refused.
+- **Expiry.** A request waits 15 minutes for an admin. Once approved, the worker has another 15 minutes to collect its
+  key. Past either, the worker says the request expired and stops; started again, it asks again. A worker approved but
+  never collected keeps a key nobody has: delete it, or `rotateWorkerKey`.
+- **Limits.** At most 20 requests wait at once; past that, a new one is refused with 429. Each address may ask 10 times
+  and collect 60 times a minute, past which it gets 429 with `Retry-After`.
+- **The doors.** `POST /workers/join` and `POST /workers/join/collect` are the only worker doors that take no key. A
+  collect with a secret no request has answers 404.
+
+What it doesn't protect against:
+
+- **A spoofed router.** The worker trusts the router at `AGENT_ROUTER_URL`. Something that answers at that name could
+  take its request, give it a key of its own and send it runs, as it could a worker started with a key.
+- **A sniffed secret.** The join secret crosses plain HTTP, as a worker key does. Someone reading the network could
+  collect the key before the worker does. The worker then hears that the key was already collected, and says so
+  loudly: delete that worker and let it ask again. Put the router behind HTTPS where the network isn't trusted.
 
 ## Where runs go
 

@@ -3,6 +3,8 @@ import type { AddressInfo } from 'node:net';
 import type { RunEventInput } from '@cubicecho/agent-core';
 import { HttpStatus } from '../../server/core/wire.ts';
 import type {
+  JoinAnswer,
+  JoinAsk,
   RouterToolAnswer,
   RouterToolCall,
   RunOutcome,
@@ -54,6 +56,14 @@ export interface FakeRouter {
   questions: WorkerQuestion[];
   /** What the questions door answers. */
   questionAnswer: (question: WorkerQuestion) => unknown;
+  /** The keys the channel refuses with 401, as a router does a deleted worker's. */
+  refusedKeys: Set<string>;
+  /** The requests to join it heard. */
+  joins: JoinAsk[];
+  /** The secrets collects were sent with. */
+  collects: string[];
+  /** What each collect answers, in order: a join answer, or a status to answer with nothing but an error. */
+  collectAnswers: (JoinAnswer | number)[];
   /**
    * Sends one event to every open channel.
    *
@@ -155,6 +165,10 @@ export async function startFakeRouter(): Promise<FakeRouter> {
     toolAnswer: (call) => ({ ok: true, text: `echoed ${JSON.stringify(call.args)}` }),
     questions: [],
     questionAnswer: () => ({ action: 'decline' }),
+    refusedKeys: new Set(),
+    joins: [],
+    collects: [],
+    collectAnswers: [],
     send: (event, data) => {
       for (const res of channels) {
         res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -173,6 +187,25 @@ export async function startFakeRouter(): Promise<FakeRouter> {
     const path = req.url ?? '';
     const { authorization } = req.headers;
     router.heard.push({ method: req.method ?? '', path, authorization });
+    if (path === '/workers/join') {
+      router.joins.push((await readJson(req)) as JoinAsk);
+      json(res, HttpStatus.Ok, { status: 'waiting' });
+      return;
+    }
+    if (path === '/workers/join/collect') {
+      router.collects.push(((await readJson(req)) as { secret: string }).secret);
+      const answer = router.collectAnswers.shift() ?? { status: 'waiting' };
+      if (typeof answer === 'number') {
+        json(res, answer, { error: 'refused by the test.', code: 'TEST' });
+        return;
+      }
+      json(res, HttpStatus.Ok, answer);
+      return;
+    }
+    if (path === '/workers/channel' && router.refusedKeys.has(authorization?.replace('Bearer ', '') ?? '')) {
+      json(res, HttpStatus.Unauthorized, { error: 'Send a worker key as Authorization: Bearer.' });
+      return;
+    }
     if (path === '/workers/channel') {
       res.writeHead(HttpStatus.Ok, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       res.write(': open\n\n');

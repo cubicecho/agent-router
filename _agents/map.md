@@ -38,14 +38,14 @@ Each folder may import only what its row says (the layering a host relies on to 
 | `server/auth/` | workspace and worker keys, and reading callers | `core`, `db`, `ports` |
 | `server/models/`, `server/tools/` | the small helpers agents use from the host's areas: model and tool naming, the session header, OpenAI errors, tool results, the narrowed `ToolServices` | `core` |
 | `server/runner/` | the agent loop of one stretch of a run, from a JSON assignment, through its ports | `core` (a test keeps it so) |
-| `server/workers/` | where a stretch executes: `local` in process, remote workers' registry, placement and limits, runs and doors, and workers' GraphQL fields | `core`, `db`, `auth`, `runner`, `models`, `agents/routes` (for express's body error words), `graphql/object-type`, `graphql/selected-id`, `graphql/write-guards` |
+| `server/workers/` | where a stretch executes: `local` in process, remote workers' registry, placement and limits, runs and doors, join requests, and workers' GraphQL fields | `core`, `db`, `auth`, `runner`, `models`, `agents/routes` (for express's body error words), `graphql/object-type`, `graphql/selected-id`, `graphql/write-guards` |
 | `server/agents/` | revisions, layers, reach, runs, conversations, `/v1`, `/runs`, `/mcp`, and their GraphQL fields | all of the above, and `graphql/object-type`, `graphql/selected-id`, `graphql/write-guards` |
 | `server/workspaces/` | workspaces' keys, worker pins, copy and per-agent switches, as GraphQL fields | all of the above |
 | `server/graphql/` | this package's schema: building it, its abilities and permissions, write guards, database errors | everything here |
 | `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
 | `server/standalone/` | the standalone host: env config, its providers and MCP links tables and their `/graphql` fields, providers as the models port, the MCP links as the tools port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
 | `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
-| `worker/` | the worker program, its channel to the router, and its local servers; its package's `README.md`, `_agents/docs/` and `worker-config.example.json` | `server/core`, `server/runner`, `server/tools` |
+| `worker/` | the worker program, its channel to the router, joining, and its local servers; its package's `README.md`, `_agents/docs/` and `worker-config.example.json` | `server/core`, `server/runner`, `server/tools` |
 | `scripts/` | building the worker package | |
 | `tests/` | Vitest, on PGlite with the real migrations and the test host (`tests/fake-host.ts`); `worker-consumer/`, which CI runs against the packed worker | |
 | `_agents/` | these notes and the plan; `_agents/docs/` is the standalone host's user docs | |
@@ -60,8 +60,8 @@ Each folder may import only what its row says (the layering a host relies on to 
 | `server/index.ts` | the standalone host (`npm start`, `npm run dev`) |
 | `server/standalone/app.ts` | the standalone host's routes: `/graphql`, `/v1`, `/mcp`, `/runs`, `/workers`, `/healthz` |
 | `server/agents/routes.ts`, `mcp.ts`, `run-records.ts` | `/v1`, `/mcp` and `/runs`, as routers a host mounts |
-| `server/workers/routes.ts` | `/workers`: a worker's channel, hello, and its runs' tools, questions, events and finish |
-| `worker/index.ts` | the worker command (`npm run worker`) |
+| `server/workers/routes.ts` | `/workers`: a worker's channel, hello, and its runs' tools, questions, events and finish; the join doors from `join-routes.ts` |
+| `worker/index.ts` | the worker command (`npm run worker`), which runs `worker/program.ts`: its key, joining for one, then the worker |
 | `worker/lib.ts` | the worker package's library exports (`./worker`) |
 
 ## Outside systems

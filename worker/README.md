@@ -38,6 +38,8 @@ WORKER_CONFIG=./worker.json \
 agent-router-worker
 ```
 
+Or leave the key out and set `AGENT_ROUTER_JOIN=1`: the worker asks the router to join, logs a join code, and collects its own key once the admin approves it with that code ([ask to join](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/01-install.md#ask-to-join-instead)).
+
 It prints the servers that started, and `connected to` once the router has answered. For agents that work on code, start
 from the package's `worker-config.example.json`: a git server, a filesystem server and GitHub's. Pin a workspace to it with
 `setWorkspaceWorkers`, and that workspace's runs go there.

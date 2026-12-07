@@ -61,7 +61,12 @@ export async function createStandaloneApp({ db, config, upstream, log }: Standal
     adminToken: config.adminToken,
     ...(log === undefined ? {} : { log }),
   });
-  const router = await createAgentRouter({ db, ports });
+  // With SECURE_LOCAL_NET on, anyone on the LAN is the admin and could approve a worker, so the code is only shown.
+  const router = await createAgentRouter({
+    db,
+    ports,
+    joinOverrides: { requireCode: config.secureLocalNet === false },
+  });
   const graphql = createStandaloneGraphQL({
     db,
     router,
