@@ -158,6 +158,40 @@ export const WORKER_DEFAULTS: Readonly<WorkerSettings> = Object.freeze({
   doorKeepAliveMs: 30_000,
 });
 
+/** Workers asking to join: the two doors that take no worker key, and the requests they record. */
+export interface JoinSettings {
+  /**
+   * Whether `approveJoin` needs the join code the worker logged. The host turns it off only where anyone who reaches
+   * its admin API is the admin anyway, and the code is then only shown, for the admin to compare.
+   */
+  requireCode: boolean;
+  /** How long a request waits for an admin, and then how long an approved one waits for its worker to collect the key. */
+  expiryMinutes: number;
+  /** How long a request that ended (expired, rejected, collected) still tells its worker so, before it is cleared. */
+  keepMinutes: number;
+  /** The most requests that may wait for an admin at once. Past it, a new request is refused. */
+  maxWaiting: number;
+  /** How many requests to join one address may make per window. */
+  asksPerWindow: number;
+  /** How many collects one address may make per window: a waiting worker asks every few seconds. */
+  collectsPerWindow: number;
+  /** The window those counts are kept over. */
+  windowMinutes: number;
+  /** Largest JSON body the join doors accept, as `express.json` reads it. */
+  bodyLimit: string;
+}
+
+export const JOIN_DEFAULTS: Readonly<JoinSettings> = Object.freeze({
+  requireCode: true,
+  expiryMinutes: 15,
+  keepMinutes: 60,
+  maxWaiting: 20,
+  asksPerWindow: 10,
+  collectsPerWindow: 60,
+  windowMinutes: 1,
+  bodyLimit: '64kb',
+});
+
 /**
  * The router's settings: what an admin changes from the Settings page while the router runs. The `settings` row
  * overrides these member by member, and a member nobody has set keeps its value here.

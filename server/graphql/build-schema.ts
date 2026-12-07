@@ -7,16 +7,21 @@ import { agentWriteHooks } from '../agents/hooks.ts';
 import { applyAgentsExtension } from '../agents/resolvers.ts';
 import { applyRunsExtension } from '../agents/run-resolvers.ts';
 import { type AgentContext, CALLER_RUN } from '../core/context.ts';
+import { JOIN_DEFAULTS, type JoinSettings } from '../core/defaults.ts';
 import type { DB } from '../db/client.ts';
 import type { AgentRouterPorts } from '../ports.ts';
+import { applyJoinExtension } from '../workers/join-resolvers.ts';
 import { applyWorkersExtension } from '../workers/resolvers.ts';
 import { workspaceWriteHooks } from '../workspaces/hooks.ts';
 import { applyWorkspacesExtension } from '../workspaces/resolvers.ts';
 import { mapDatabaseError } from './database-errors.ts';
 import { permissions } from './permissions.ts';
 
-/** Tables served only through hand-written fields: a run's events are `Run.events`, in the subscription's shape. */
-const HAND_SERVED_TABLES = ['runEvents'];
+/**
+ * Tables served only through hand-written fields: a run's events are `Run.events`, in the subscription's shape, and
+ * join requests are `joinRequests`, which never serves a secret's hash.
+ */
+const HAND_SERVED_TABLES = ['runEvents', 'workerJoinRequests'];
 
 /**
  * Tables whose writes belong to hand-written mutations or to the runs: keys, workers, revisions, runs,
@@ -73,6 +78,13 @@ export interface AgentRouterSchemaDeps {
    * whose providers' listings fill the catalog of models workers offer.
    */
   ports: Pick<AgentRouterPorts, 'readHostView' | 'lifecycle'> & Partial<Pick<AgentRouterPorts, 'models'>>;
+  /**
+   * How workers join: whether `approveJoin` needs the code, and how long a request waits.
+   * @defaultValue `JOIN_DEFAULTS`
+   */
+  join?: JoinSettings;
+  /** The clock join requests expire by. */
+  now?: () => Date;
 }
 
 /**
@@ -87,7 +99,12 @@ export interface AgentRouterSchemaDeps {
  * Nothing in it crosses into the host: a workspace's servers, a revision's or key's creator (`createdBy` is a plain
  * id), and filters through either are the host's to add when it merges the schemas.
  */
-export function buildAgentRouterSchema({ db, ports }: AgentRouterSchemaDeps): GraphQLSchema {
+export function buildAgentRouterSchema({
+  db,
+  ports,
+  join = JOIN_DEFAULTS,
+  now = () => new Date(),
+}: AgentRouterSchemaDeps): GraphQLSchema {
   const { schema: generated } = buildSchema(db, {
     prefixes: { insert: 'create', update: 'update', delete: 'delete' },
     // Table keys are plural (`workspaces`). Types and single-row fields are singular (Workspace, workspace).
@@ -124,9 +141,8 @@ export function buildAgentRouterSchema({ db, ports }: AgentRouterSchemaDeps): Gr
     onError: mapDatabaseError,
   });
 
-  const extended = applyRunsExtension(
-    applyAgentsExtension(applyWorkspacesExtension(applyWorkersExtension(withMutationRoot(generated), ports), ports)),
-  );
+  const withWorkers = applyJoinExtension(applyWorkersExtension(withMutationRoot(generated), ports), { join, now });
+  const extended = applyRunsExtension(applyAgentsExtension(applyWorkspacesExtension(withWorkers, ports)));
   return applyPermissions(extended, permissions, {
     // A refusal names the field, so a client can tell which call to stop making.
     fallbackError: (_original, _parent, _args, _context, info) =>

@@ -6,7 +6,7 @@ import { createAgentRoutes } from './agents/routes.ts';
 import { createRunService, type RunService } from './agents/run.ts';
 import { createRunRecordRoutes } from './agents/run-records.ts';
 import { upgradeStored } from './agents/upgrade.ts';
-import type { RunSettings, WorkerSettings } from './core/defaults.ts';
+import { JOIN_DEFAULTS, type JoinSettings, type RunSettings, type WorkerSettings } from './core/defaults.ts';
 import { errorMessage } from './core/error-message.ts';
 import { createOpenStreams } from './core/open-streams.ts';
 import type { DB } from './db/client.ts';
@@ -28,6 +28,11 @@ export interface AgentRouterDeps {
   overrides?: Partial<RunSettings>;
   /** Worker settings that differ from `WORKER_DEFAULTS`. */
   workerOverrides?: Partial<WorkerSettings>;
+  /**
+   * Join settings that differ from `JOIN_DEFAULTS`. `requireCode: false` lets `approveJoin` go without the worker's
+   * join code, for a host where anyone who reaches its admin API is the admin anyway.
+   */
+  joinOverrides?: Partial<JoinSettings>;
   /**
    * agent-core's caches for the runs.
    * @defaultValue a runtime of their own
@@ -55,7 +60,7 @@ export interface AgentRouterRoutes {
   mcp: Router;
   /** Run records, at `/runs`: each key its own workspace's. */
   runs: Router;
-  /** The worker doors, at {@link WORKERS_PATH}: worker keys only. */
+  /** The worker doors, at {@link WORKERS_PATH}: worker keys only, but for the two a worker asks to join by. */
   workers: Router;
 }
 
@@ -93,6 +98,7 @@ export async function createAgentRouter({
   ports,
   overrides = {},
   workerOverrides = {},
+  joinOverrides = {},
   runtime,
   now = () => new Date(),
   ...given
@@ -114,6 +120,7 @@ export async function createAgentRouter({
     now,
     ...(runtime === undefined ? {} : { runtime }),
   });
+  const join = { ...JOIN_DEFAULTS, ...joinOverrides };
   const streams = createOpenStreams();
   const mcp = createAgentMcpDoor({ db, snapshot, runs, models: ports.models, now });
   return {
@@ -124,12 +131,12 @@ export async function createAgentRouter({
       // The 2026-07-28 exchanges /mcp holds open end with the streams.
       mcp.close().catch((error: unknown) => console.warn(`[mcp] could not end its exchanges: ${errorMessage(error)}`));
     },
-    schema: buildAgentRouterSchema({ db, ports }),
+    schema: buildAgentRouterSchema({ db, ports, join, now }),
     routes: {
       v1: createAgentRoutes({ snapshot, runs, models: ports.models, overrides, now, streams }),
       mcp: mcp.router,
       runs: createRunRecordRoutes({ db, snapshot, runs, overrides, now, streams }),
-      workers: createWorkerRoutes({ snapshot, workers, streams }),
+      workers: createWorkerRoutes({ snapshot, workers, streams, db, join, now }),
     },
   };
 }

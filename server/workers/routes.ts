@@ -6,11 +6,12 @@ import { z } from 'zod';
 import { NOT_JSON, TOO_LARGE } from '../agents/routes.ts';
 import { ConflictingKeysError, readWorkerCaller } from '../auth/caller.ts';
 import type { WorkerCaller } from '../core/context.ts';
-import { WORKER_DEFAULTS } from '../core/defaults.ts';
+import { type JoinSettings, WORKER_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage } from '../core/error-message.ts';
 import { isRecord } from '../core/is-record.ts';
 import type { OpenStreams } from '../core/open-streams.ts';
 import { HttpStatus, INTERNAL_ERROR, MODELS_BASE_URL } from '../core/wire.ts';
+import type { DB } from '../db/client.ts';
 import type { SnapshotHost } from '../db/snapshot.ts';
 import { SESSION_HEADER } from '../models/affinity.ts';
 import { TOOL_ORIGIN_LOCAL, TOOL_ORIGIN_ROUTER } from '../runner/assignment.ts';
@@ -27,6 +28,7 @@ import {
   workerHelloSchema,
   workerQuestionSchema,
 } from '../runner/protocol.ts';
+import { createJoinRoutes } from './join-routes.ts';
 import type { RemoteRun, RemoteWorkers } from './remote.ts';
 
 /** The content type of the channel. */
@@ -52,6 +54,12 @@ export interface WorkerRoutesDeps {
   workers: RemoteWorkers;
   /** Where the workers' channels are held, for shutdown to end. A worker dials again when its channel ends. */
   streams: OpenStreams;
+  /** Where join requests are kept. */
+  db: DB;
+  /** How workers join. */
+  join: JoinSettings;
+  /** The clock join requests expire by. */
+  now: () => Date;
 }
 
 /** A request that got past the key check: which worker it is from. */
@@ -151,19 +159,21 @@ async function answerSlowly(response: Response, work: Promise<unknown>): Promise
 }
 
 /**
- * Builds the worker doors, under `WORKERS_PATH`: the channel, the hello, and each run's model, tool, event and finish
- * doors. Only worker keys are read here, never a workspace key or a session.
+ * Builds the worker doors, under `WORKERS_PATH`: the join doors, which take no key, then the channel, the hello, and
+ * each run's model, tool, event and finish doors. Only worker keys are read here, never a workspace key or a session.
  *
- * @param deps - The snapshot and the remote workers.
+ * @param deps - The snapshot, the remote workers, and what joining needs.
  * @returns The router, to mount at `WORKERS_PATH`.
  *
  * @remarks
  * A run door answers 404 unless the run is executing on the calling worker now. The model door passes on the body and
  * the content type only, never the worker's key.
  */
-export function createWorkerRoutes({ snapshot, workers, streams }: WorkerRoutesDeps): Router {
+export function createWorkerRoutes({ snapshot, workers, streams, db, join, now }: WorkerRoutesDeps): Router {
   const { registry, settings } = workers;
   const router = express.Router();
+
+  router.use(createJoinRoutes({ db, snapshot, settings: join, now }));
 
   router.use((request: Request, response: WorkerResponse, next: NextFunction) => {
     let caller: WorkerCaller | null;
@@ -386,7 +396,7 @@ export function createWorkerRoutes({ snapshot, workers, streams }: WorkerRoutesD
       response,
       HttpStatus.NotFound,
       ErrorCode.NotFound,
-      'The worker doors serve /channel, /hello and /runs/<id>/model, /tools/call, /events and /finish.',
+      'The worker doors serve /join, /join/collect, /channel, /hello and /runs/<id>/model, /tools/call, /events and /finish.',
     );
   });
 

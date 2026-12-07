@@ -19,6 +19,7 @@ import { splitModelId } from '../models/naming.ts';
 import type { AgentRouterPorts, ModelsPort } from '../ports.ts';
 import { workerInput, workerLimitInput } from './input.ts';
 import { concurrentRunLimit } from './limits.ts';
+import { makeWorker } from './make-worker.ts';
 
 const WORKERS_SDL = parse(`
   "A worker with a new key. The secret is in this answer and nowhere else, so show it to the person now."
@@ -292,21 +293,10 @@ export function applyWorkersExtension(
   mutations.createWorker.resolve = async (_parent: unknown, args: { name: string }, ctx: AgentContext) => {
     const { userId } = requireUser(ctx.caller);
     const { name } = parseOrThrow(workerInput, args);
-    const { secret, hash, start } = mintKey(WORKER_KEY_PREFIX);
-    const worker = await ctx.db.transaction(async (tx) => {
-      const [taken] = await tx.select({ id: workers.id }).from(workers).where(eq(workers.name, name));
-      if (taken !== undefined) {
-        throw badInput('A worker with that name already exists.');
-      }
-      const [created] = await tx
-        .insert(workers)
-        .values({ name, keyHash: hash, keyPrefix: start, createdBy: userId })
-        .returning();
-      return created;
-    });
+    const made = await ctx.db.transaction((tx) => makeWorker(tx, { name, createdBy: userId }));
     // Before answering, so the worker can dial in at once.
     await ctx.snapshot.rebuild();
-    return { worker, secret };
+    return made;
   };
 
   mutations.rotateWorkerKey.resolve = async (_parent: unknown, args: { id: string }, ctx: AgentContext) => {

@@ -29,6 +29,8 @@ app request (/v1 or /mcp, workspace key)
 - **An app's own tools:** the run hands their calls back and waits; the app's next request answers them and resumes it.
 - **A person administers:** on `/graphql`, agents and revisions, workspaces, their agents, keys, workers and switches.
 - **A worker dials in** on `/workers` with its worker key, says what it offers, and takes the stretches placed on it.
+- **A worker with no key asks to join** on `/workers/join`; a person approves it on `/graphql`, and the worker
+  collects its key on `/workers/join/collect`, once.
 
 Dependencies point from the package to its host only through ports: the host knows the package's exports, and the
 package knows the host only as `AgentRouterPorts`.
@@ -42,7 +44,7 @@ Who can change things, and through what (`Caller` in `server/core/context.ts`).
 | Person | someone the host signed in (the standalone host: its one admin) | `/graphql`, with the host's session (`people` port) | agents, revisions, workspaces, workspace agents, keys, workers, pins and switches; cancels runs |
 | App | a program holding a workspace key | `/v1`, `/mcp` and `/runs` | starts, resumes and cancels its workspace's runs; its conversations, by using them |
 | Run | an agent's run reaching back into the host's admin server | the host's admin server, with the roles its workspace's entry grants (`RunCaller`) | only the fields `FIELD_GRANTS` gives its roles; saves revisions as drafts, discards only its own drafts |
-| Worker | a worker program on another machine | `/workers`, with its worker key (`WorkerCaller`) | what it says about itself (host, version, models, local servers, its own run limit); the runs placed on it, by their events and answers |
+| Worker | a worker program on another machine | `/workers`, with its worker key (`WorkerCaller`); with none, only the two join doors | what it says about itself (host, version, models, local servers, its own run limit); the runs placed on it, by their events and answers; its own join request, and collecting its key |
 | Host | the app that mounts the package | the ports it hands in | its own rows, told by `lifecycle`; the snapshot's host view, by rebuilding it |
 | The router | this package's own code | — | runs, run events and conversations, which no one else writes; expires waiting runs, fails runs left by a restart, prunes old runs and idle conversations |
 
@@ -108,6 +110,8 @@ offline --dials in (channel opens) + hello--> online --channel closes--> offline
 | Only `local` has no key, and nothing else is named `local` | `ck_workers_local_keyless`, `uq_workers_name` |
 | A worker a workspace is pinned to can't be deleted | `workspace_workers.worker_id` `on delete restrict` |
 | Only a key's hash is kept; the secret exists only in the answer that made it | `workspace_keys.hash`, `workers.key_hash` |
+| A join request's key is handed over once, made when it is collected; only the join secret's hash is kept | `collectJoin` (`server/workers/joins.ts`), `worker_join_requests.secret_hash` |
+| A join request has its worker from its approval on, and only then; deleting the worker deletes it | `ck_worker_join_requests_worker`, `worker_join_requests.worker_id` `on delete cascade` |
 | An agent reaches only its workspace's servers, less those turned off for it; its own `tools.servers` is never read | `resolveRun` (`server/agents/layers.ts`), `loadSnapshot` |
 | A request can narrow an agent's servers, never widen them | `narrowedServers` (`server/agents/reach.ts`) |
 | An app's prompt parts never overwrite or delete an agent's; they extend or replace one only where it allows | agent-core's `stackAppParts`, called by `resolveRun` |
@@ -187,6 +191,12 @@ Grouped by area, in the order a newcomer meets them.
 - **Remote worker:** the worker program (`@cubicecho/agent-router-worker`) on another machine, dialling in with its
   worker key and keeping a channel open. Owner: `server/workers/remote.ts`, `registry.ts`; `worker/`.
 - **Worker key:** the secret a remote worker dials in with. Owner: `workers.key_hash`.
+- **Join request:** a remote worker with no key asking to join, until a person approves or rejects it and the worker
+  hears so. It waits `JOIN_DEFAULTS.expiryMinutes` for a person, and once approved as long again for the worker to
+  collect its key. Owner: `worker_join_requests`; `server/workers/joins.ts`, `worker/join.ts`.
+- **Join secret, join code:** the secret a joining worker makes and keeps in its work root, which only it can collect
+  its key with; and the eight letters read from its hash, which the worker logs and the person gives to approve.
+  Owner: `server/core/join.ts`, `worker/saved.ts`.
 - **Local server:** an MCP server a remote worker runs for its runs, from its `WORKER_CONFIG`, where `${WORKER_ROOT}`
   is filled in. Owner: `worker/config.ts`, `worker/servers.ts`.
 - **Standard loop, own loop:** a worker either runs agent-core's loop, calling models through the router with the
