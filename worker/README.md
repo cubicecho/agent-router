@@ -38,13 +38,14 @@ WORKER_CONFIG=./worker.json \
 agent-router-worker
 ```
 
-It prints the servers that started, and `connected to` once the router has answered. Pin a workspace to it with
+It prints the servers that started, and `connected to` once the router has answered. For agents that work on code, start
+from the package's `worker-config.example.json`: a git server, a filesystem server and GitHub's. Pin a workspace to it with
 `setWorkspaceWorkers`, and that workspace's runs go there.
 
 ## Documentation
 
 - [Install and run](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/01-install.md): the command, its environment, the Docker image
-- [Local servers](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/local-servers.md): `WORKER_CONFIG`, and the built-in `workdir` server
+- [Local servers](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/local-servers.md): `WORKER_CONFIG`, `${WORKER_ROOT}`, and working on a repo
 - [A custom loop](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/custom-loop.md): the library
 - [Common mistakes](https://github.com/cubicecho/agent-router/blob/main/worker/_agents/docs/common-mistakes.md)
 - [`llms.txt`](https://cdn.jsdelivr.net/npm/@cubicecho/agent-router-worker/llms.txt), the index of these for agents

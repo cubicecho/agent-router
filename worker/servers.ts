@@ -2,7 +2,6 @@ import {
   Client,
   type ElicitRequest,
   type ElicitResult,
-  InMemoryTransport,
   StreamableHTTPClientTransport,
   type Transport,
 } from '@modelcontextprotocol/client';
@@ -12,10 +11,8 @@ import type { LocalServer, LocalTool } from '../server/runner/protocol.ts';
 import { ChildTransport, signalDirectly } from '../server/tools/child-transport.ts';
 import { isToolError, toolResultContent, toolResultText } from '../server/tools/tool-result.ts';
 import type { CommandServerConfig, LocalServerConfig } from './config.ts';
-import { WORKER_PROGRAM_DEFAULTS, type WorkdirSettings, type WorkerProgramSettings } from './defaults.ts';
+import { WORKER_PROGRAM_DEFAULTS, type WorkerProgramSettings } from './defaults.ts';
 import { workerVersion } from './version.ts';
-import type { GitRunner } from './workdir/git.ts';
-import { createWorkdirServer, WORKDIR_SERVER_NAME } from './workdir/server.ts';
 
 /** The variables a command server gets from the worker's own environment. Everything else comes from its config. */
 export const LOCAL_ENV_ALLOWLIST: readonly string[] = Object.freeze(['PATH', 'HOME', 'LANG', 'TERM', 'USER']);
@@ -28,8 +25,8 @@ const CLIENT_CAPABILITIES = { elicitation: { form: {} } };
 
 /**
  * How a `url` server's protocol era is settled: it is asked for 2026-07-28 first, and a 2025-era one falls back to
- * the `initialize` handshake. A `command` server, and `workdir` in process, get the 2025 handshake straight away: a
- * stdio server may never answer a request it doesn't know before `initialize`, which would stall its start.
+ * the `initialize` handshake. A `command` server gets the 2025 handshake straight away: a stdio server may never
+ * answer a request it doesn't know before `initialize`, which would stall its start.
  */
 const HTTP_NEGOTIATION = { mode: 'auto' } as const;
 
@@ -56,7 +53,7 @@ export interface LocalServers {
   /**
    * Lists the servers that started, and their tools, as the hello says them.
    *
-   * @returns The servers, `workdir` first.
+   * @returns The servers, in the order they started.
    */
   listing(): LocalServer[];
   /**
@@ -88,8 +85,6 @@ export interface LocalServers {
 
 /** What the local servers are started with. */
 export interface LocalServersOptions {
-  /** The work root, for the `workdir` server. */
-  root: string;
   /** The servers `WORKER_CONFIG` names. */
   servers: Readonly<Record<string, LocalServerConfig>>;
   /** Hears that a server's tools changed, after the listing is up to date. */
@@ -100,10 +95,6 @@ export interface LocalServersOptions {
    * @defaultValue `process.env`
    */
   baseEnv?: NodeJS.ProcessEnv;
-  /** Runs git for `workdir`. Tests pass a fake. */
-  git?: GitRunner;
-  /** Settings for `workdir`. */
-  workdir?: Partial<WorkdirSettings>;
 }
 
 /** A call to a local server's tool, until it answers. */
@@ -242,10 +233,10 @@ async function listTools(client: Client, timeout: number): Promise<LocalTool[]> 
 }
 
 /**
- * Starts the worker's own servers: `workdir`, in process, and each configured one. A server whose name breaks the
- * router's name rule, or that fails to start, is left out with a `[worker]` line.
+ * Starts the worker's own servers, each one the config names. A server whose name breaks the router's name rule, or
+ * that fails to start, is left out with a `[worker]` line.
  *
- * @param options - The root, the configured servers, and who hears of tool changes.
+ * @param options - The configured servers, and who hears of tool changes.
  * @param [overrides] - Settings that replace `WORKER_PROGRAM_DEFAULTS`.
  * @returns The servers that started.
  *
@@ -256,7 +247,7 @@ export async function startLocalServers(
   options: LocalServersOptions,
   overrides: Partial<WorkerProgramSettings> = {},
 ): Promise<LocalServers> {
-  const { root, servers, onChange, baseEnv = process.env, git, workdir } = options;
+  const { servers, onChange, baseEnv = process.env } = options;
   const settings = { ...WORKER_PROGRAM_DEFAULTS, ...overrides };
   const running = new Map<string, Started>();
 
@@ -307,15 +298,7 @@ export async function startLocalServers(
     running.set(name, started);
   };
 
-  const [workdirSide, clientSide] = InMemoryTransport.createLinkedPair();
-  await createWorkdirServer({ root, ...(git === undefined ? {} : { git }) }, workdir).connect(workdirSide);
-  await connect(WORKDIR_SERVER_NAME, clientSide, false);
-
   const configured = Object.entries(servers).filter(([name]) => {
-    if (name === WORKDIR_SERVER_NAME) {
-      console.error(`[worker] leaving out the local server "${name}": the built-in server has that name.`);
-      return false;
-    }
     const checked = serverName.safeParse(name);
     if (checked.success === false || checked.data !== name) {
       const why = checked.error?.issues[0]?.message ?? 'it has spaces around it.';

@@ -1,25 +1,6 @@
 // Every value someone might tune in the worker program, as plain data. Nothing here computes, reads the
 // environment or imports.
 
-/** Settings for the workdir server, which gives each run a checkout per repo. */
-export interface WorkdirSettings {
-  /** How long one `git clone` may take before it is killed. */
-  cloneTimeoutMs: number;
-  /** How long one quick git command (reading a checkout's branch or HEAD) may take. */
-  gitCommandTimeoutMs: number;
-  /** Most entries one `list_dir` answer holds. Past it the answer says it was truncated. */
-  maxEntries: number;
-  /** Deepest `list_dir` goes below the directory it lists. 1 lists only the directory's own entries. */
-  maxDepth: number;
-}
-
-export const WORKDIR_DEFAULTS: Readonly<WorkdirSettings> = Object.freeze({
-  cloneTimeoutMs: 600_000,
-  gitCommandTimeoutMs: 10_000,
-  maxEntries: 500,
-  maxDepth: 5,
-});
-
 /**
  * How the worker program keeps its channel to the router and reports its runs. The settings it shares with the
  * router (heartbeat, event batches, runs at once) are `WORKER_DEFAULTS` in the router's defaults.
@@ -37,7 +18,7 @@ export interface WorkerProgramSettings {
   sendRetryMs: number;
   /** How long a stopping worker waits for its runs to report their end before it closes anyway. */
   stopDeadlineMs: number;
-  /** How long one call to a local server's tool may take. Longer than a clone, which `open_repo` may make. */
+  /** How long one call to a local server's tool may take, such as a `git clone` through a git server. */
   localToolTimeoutMs: number;
   /** How long a local server has to start and answer its first listing before it is left out. */
   localStartTimeoutMs: number;
