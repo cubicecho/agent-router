@@ -1,3 +1,20 @@
+# [0.16.0](https://github.com/cubicecho/agent-router/compare/v0.15.0...v0.16.0) (2026-12-07)
+
+### Features
+
+* **mcp:** stop reading the cubicecho.com/can-elicit flag ([667bfce](https://github.com/cubicecho/agent-router/commit/667bfce6264a65c53295366803357c39b8a65aff)), closes [#24](https://github.com/cubicecho/agent-router/issues/24)
+* **standalone:** serve the router's public address, and page and sort providers ([ee4745b](https://github.com/cubicecho/agent-router/commit/ee4745b6f8e2690e16cb8adb4f4d7e93db0a50ed)), closes [#32](https://github.com/cubicecho/agent-router/issues/32)
+* **workers:** limits of concurrent runs, per worker and per workspace ([8e01291](https://github.com/cubicecho/agent-router/commit/8e0129169f273b9410c1beef85a098de1e609237)), closes [#32](https://github.com/cubicecho/agent-router/issues/32)
+
+### BREAKING CHANGES
+
+* **mcp:** a /mcp call that sends only _meta["cubicecho.com/can-elicit"]
+  has a server's questions declined. Name elicitation in
+  _meta["io.modelcontextprotocol/clientCapabilities"] instead.
+* **workers:** the worker package's settings lose maxRunsAtOnce. Set the
+  worker's own limit with WORKER_MAX_CONCURRENT_RUNS, or WorkerConfig's
+  maxConcurrentRuns, instead.
+
 # [0.15.0](https://github.com/cubicecho/agent-router/compare/v0.14.0...v0.15.0) (2026-12-05)
 
 ### Bug Fixes
