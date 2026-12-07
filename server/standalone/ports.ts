@@ -2,12 +2,13 @@ import { timingSafeEqual } from 'node:crypto';
 import { ROUTER_DEFAULTS } from '../core/defaults.ts';
 import type { AgentRouterPorts, HostView, PeoplePort, SessionUser } from '../ports.ts';
 import { Role } from '../ports.ts';
-import type { ToolServices } from '../tools/api.ts';
+import type { McpLinkStore } from './mcp-links.ts';
+import { type McpTools, serverIdOf } from './mcp-tools.ts';
 import type { StandaloneModels } from './models.ts';
 import type { ProviderStore } from './providers.ts';
 
-// The standalone host's other ports, as small as a host can be: no people but one admin, no router MCP servers, and
-// nothing of its own to clean up when agent-router deletes or copies a row.
+// The standalone host's other ports, as small as a host can be: no people but one admin, each workspace's servers
+// from its one mcp-router link, and only that link to copy or let go of when agent-router copies or deletes a row.
 
 /**
  * The one person the standalone host has: the admin, on the trusted network or with the admin token. A fixed id, so
@@ -56,66 +57,76 @@ export function createStandalonePeople(adminToken: string | null): PeoplePort {
   };
 }
 
-/** Thrown for a call to a router server: this host has none. */
-const NO_ROUTER_SERVERS =
-  'This standalone host has no MCP servers of its own. Run the workspace on a worker, whose local servers the runs use.';
-
-/** The tools port: there are no router servers, so nothing names one, and a call that somehow does is refused. */
-const NO_TOOLS: ToolServices = {
-  listTools: async () => {
-    throw new Error(NO_ROUTER_SERVERS);
-  },
-  callTool: async () => {
-    throw new Error(NO_ROUTER_SERVERS);
-  },
-};
-
 /**
  * Reads the routing view the standalone host hands every snapshot: its stored providers, put in force in the models
- * area as they are read, and no pools or servers.
+ * area as they are read, no pools, and the servers each workspace's link last listed.
  *
  * @param models - The standalone models.
  * @param store - The stored providers.
+ * @param links - The workspaces' MCP links.
  * @returns The view.
+ *
+ * @remarks
+ * A server is known only by its name, so one name is one server router-wide, with one id: each workspace's calls to it
+ * go to that workspace's own link.
  */
-export async function readStandaloneHostView(models: StandaloneModels, store: ProviderStore): Promise<HostView> {
+export async function readStandaloneHostView(
+  models: StandaloneModels,
+  store: ProviderStore,
+  links: Pick<McpLinkStore, 'readAll'>,
+): Promise<HostView> {
   models.load(await store.readAll());
+  const linked = await links.readAll();
+  const names = new Set(linked.flatMap((link) => link.servers));
   return {
     providers: models.providers(),
     pools: new Map(),
-    servers: new Map(),
-    workspaceServers: new Map(),
+    servers: new Map([...names].map((name) => [name, { id: serverIdOf(name), name, enabled: true }] as const)),
+    workspaceServers: new Map(linked.map((link) => [link.workspaceId, link.servers.map(serverIdOf)] as const)),
     settings: ROUTER_DEFAULTS,
   };
+}
+
+/** What the standalone host's ports are built over. */
+export interface StandalonePortsDeps {
+  models: StandaloneModels;
+  /** The stored providers, read again on every snapshot rebuild. */
+  providers: ProviderStore;
+  /** The workspaces' MCP links, read again on every snapshot rebuild. */
+  links: Pick<McpLinkStore, 'readAll' | 'copy'>;
+  /** Lists and calls the links' tools. */
+  mcp: Pick<McpTools, 'port' | 'forget'>;
+  /** The admin token, or null. */
+  adminToken: string | null;
+  /** Where the lifecycle calls are noted. */
+  log?: (message: string) => void;
 }
 
 /**
  * Builds every port the standalone host hands agent-router.
  *
- * @param models - The standalone models.
- * @param store - The stored providers, read again on every snapshot rebuild.
- * @param adminToken - The admin token, or null.
- * @param [log] - Where the lifecycle calls are noted.
+ * @param deps - Its stores, its tools and the admin token.
  * @returns The ports.
  */
-export function createStandalonePorts(
-  models: StandaloneModels,
-  store: ProviderStore,
-  adminToken: string | null,
-  log: (message: string) => void = console.log,
-): AgentRouterPorts {
+export function createStandalonePorts({
+  models,
+  providers,
+  links,
+  mcp,
+  adminToken,
+  log = console.log,
+}: StandalonePortsDeps): AgentRouterPorts {
   return {
     models: models.port,
-    tools: NO_TOOLS,
-    readHostView: () => readStandaloneHostView(models, store),
+    tools: mcp.port,
+    readHostView: () => readStandaloneHostView(models, providers, links),
     people: createStandalonePeople(adminToken),
-    // Nothing of the host's hangs off agent-router's rows here, so there is nothing to clean up or copy.
     lifecycle: {
-      workspaceDeleted: async (id) => log(`[host] workspace ${id} deleted; nothing of the host's to clean up.`),
+      // Its link went with it, by its foreign key; only the open connection is left.
+      workspaceDeleted: async (id) => mcp.forget(id),
       agentDeleted: async (id) => log(`[host] agent ${id} deleted; nothing of the host's to clean up.`),
       workerDeleted: async (id) => log(`[host] worker ${id} deleted; nothing of the host's to clean up.`),
-      workspaceCopied: async (from, to) =>
-        log(`[host] workspace ${from} copied to ${to}; nothing of the host's to copy.`),
+      workspaceCopied: (from, to) => links.copy(from, to),
     },
   };
 }

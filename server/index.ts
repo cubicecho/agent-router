@@ -49,7 +49,7 @@ try {
   process.exit(1);
 }
 
-const { app, router } = await createStandaloneApp({ db: database.db, config });
+const { app, router, mcp } = await createStandaloneApp({ db: database.db, config });
 // Before listening, so a retried request never finds a run that nothing is running.
 const recovered = await router.runs.recover();
 if (recovered > 0) {
@@ -84,6 +84,7 @@ stopOnSignals(server, {
   cutOff: () => router.endStreams(),
   after: async () => {
     await router.runs.stop();
+    await mcp.close();
     await database.close();
   },
 });

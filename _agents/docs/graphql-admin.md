@@ -1,11 +1,12 @@
 # Administer agents, workspaces and keys with GraphQL
 
-`/graphql` is the admin's API: providers, agents and their revisions, workspaces, which agents each may run, their keys, workers and runs. This page covers signing in, adding a provider, the router's address, setting an agent up for an app, changing it, the limits on an operation, and the errors.
+`/graphql` is the admin's API: providers, agents and their revisions, workspaces, which agents each may run, their keys and MCP links, workers and runs. This page covers signing in, adding a provider, the router's address, setting an agent up for an app, linking a workspace to mcp-router, changing an agent, the limits on an operation, and the errors.
 
 - [Sign in](#sign-in)
 - [Add a provider](#add-a-provider)
 - [The router's address](#the-routers-address)
 - [Set an agent up for an app](#set-an-agent-up-for-an-app)
+- [Link a workspace to mcp-router](#link-a-workspace-to-mcp-router)
 - [The agent document](#the-agent-document)
 - [Change an agent](#change-an-agent)
 - [Other writes](#other-writes)
@@ -69,6 +70,20 @@ gql '{"query":"mutation ($w: UUID!) { createWorkspaceKey(workspaceId: $w, name: 
 
 The key's `secret` is in that answer and nowhere else. `expiresInDays` gives it an end. A new key works, and a revoked one (`revokeWorkspaceKey(id)`) is refused, from the next request.
 
+## Link a workspace to mcp-router
+
+A workspace's agents reach MCP servers through one link: an endpoint that merges servers and names each tool `<server>__<tool>`, such as an mcp-router workspace's `/mcp/w/<slug>`, and its key. The servers are mcp-router's: add, change or remove one there. The router lists and calls their tools for every run of the workspace, on whichever worker it runs; a worker never sees the link or its key.
+
+```bash
+gql '{"query":"mutation ($w: UUID!) { setWorkspaceMcp(workspaceId: $w, url: \"http://mcp-router.lan:3000/mcp/w/agents\", key: \"<mcp-router key>\") { keySet servers { id name } } }",
+      "variables":{"w":"<workspace id>"}}'
+gql '{"query":"{ workspaces { slug mcp { url keySet servers { name } listedAt } } }"}'
+```
+
+`setWorkspaceMcp` lists the endpoint's tools and stores the servers they name, and is refused when the endpoint can't be listed. A tool whose name has no server before `__`, or a server name out of the name rule, is left out. `key` is sent to that endpoint alone, as `Authorization: Bearer`. Left out, the link keeps the key it has; an empty string removes it. Storing one needs `AGENT_ROUTER_SECRET_KEY`, as a provider's key does, and no field serves it. After a server is added to or removed from mcp-router, `refreshWorkspaceMcp(workspaceId)` lists them again. `removeWorkspaceMcp(workspaceId)` removes the link, and its agents stop reaching its servers.
+
+Every agent in the workspace reaches each server unless `setWorkspaceAgentServerEnabled` or `setWorkspaceAgentToolEnabled` turns it off for that agent, by the server's `id`. A server's id comes from its name, so it is the same in every workspace. When a server of the link and one of the worker's own have the same name, the link's wins. `copyWorkspace` copies the link without its key.
+
 ## The agent document
 
 A document is agent-core's `cubicecho.agent/2` format. Its `id` is the agent's name here, which apps send as `model`. It can't change, and follows the name rule: lowercase letters, digits, `.`, `-` and `_`.
@@ -97,7 +112,7 @@ gql '{"query":"mutation { promoteRevision(id: \"<revision id>\") { liveRevision 
 
 ## Other writes
 
-Use the singular mutations: `updateWorkspace`, `deleteWorkspace`, `deleteAgent` and `deleteWorkspaceAgent`, each with a `where`. The generated plural and `Many` forms, such as `deleteAgents`, are in the schema and answer `FORBIDDEN`. `copyWorkspace` copies a workspace's agents and pinned workers, and never its keys.
+Use the singular mutations: `updateWorkspace`, `deleteWorkspace`, `deleteAgent` and `deleteWorkspaceAgent`, each with a `where`. The generated plural and `Many` forms, such as `deleteAgents`, are in the schema and answer `FORBIDDEN`. `copyWorkspace` copies a workspace's agents, pinned workers and MCP link, and never its keys or the link's.
 
 ```bash
 gql '{"query":"mutation { updateWorkspace(set: { name: \"My new app\" }, where: { slug: { eq: \"my-app\" } }) { id name } }"}'

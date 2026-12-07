@@ -3,9 +3,12 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createMcpHttpHandler, createMcpServer } from '@cubicecho/mcp-host';
 import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { AGENT_DEPTH_META_KEY } from '../../server/core/wire.ts';
 import { createStandaloneApp, type StandaloneApp } from '../../server/standalone/app.ts';
 import { STANDALONE_MIGRATIONS } from '../../server/standalone/tables.ts';
 import { type RunningWorker, startWorker } from '../../worker/worker.ts';
@@ -14,7 +17,8 @@ import { closeTestDb, createTestDb, portOf, type TestDb } from '../helpers.ts';
 
 // agent-router on its own, over HTTP, as `npm start` serves it: a person sets an agent, a workspace, its key and a
 // worker up through /graphql; an app runs the agent on /v1 and reads the run on /runs; then the same agent runs on a
-// remote worker, the worker program in process, calling a tool on one of its own local servers.
+// remote worker, the worker program in process, calling a tool on one of its own local servers. Between the two, the
+// workspace is linked to a fake mcp-router, whose tools the router lists and calls for the run.
 
 /** The admin token the app is started with. */
 const ADMIN_TOKEN = 'test-admin-token';
@@ -28,6 +32,10 @@ const SECRET_KEY = 'test-secret-key-0123456789';
 const FIXTURE = fileURLToPath(new URL('../tools/fixtures/stdio-server.ts', import.meta.url));
 /** The fixture's echo tool, as the model calls it on the worker. */
 const ECHO = 'fixture__echo';
+/** The fake mcp-router's key. */
+const MCP_KEY = 'mcp-key';
+/** The fake mcp-router's echo tool, as it merges it: on its server `tools`. */
+const ROUTER_ECHO = 'tools__echo';
 /** Starting the worker spawns the stdio fixture, which takes seconds from a checkout on a network share. */
 const WORKER_TEST_MS = 120_000;
 /** Setting up builds a database, its migrations and the schema, which a loaded machine takes a while over. */
@@ -57,6 +65,13 @@ const received: ProviderCall[] = [];
 /** Empty until the setup makes it. */
 let workRoot = '';
 let worker: RunningWorker | undefined;
+/** The fake mcp-router, which merges its servers' tools as `<server>__<tool>`. */
+let mcpRouter: Server;
+let mcpUrl = '';
+/** Whether the fake mcp-router has its `extra` server too. */
+let hasExtraServer = false;
+/** The tool calls the fake mcp-router answered, with their `_meta`. */
+const mcpCalls: { name: string; meta: Record<string, unknown> | undefined }[] = [];
 
 /**
  * Reads a request's whole body.
@@ -86,6 +101,9 @@ function script(body: Record<string, unknown>): Reply {
     return { content: `the tool said ${JSON.stringify(toolResult.content)}` };
   }
   const tools = (body.tools ?? []) as { function?: { name?: string } }[];
+  if (tools.some((tool) => tool.function?.name === ROUTER_ECHO)) {
+    return { call: { name: ROUTER_ECHO, args: { text: 'from mcp-router' } } };
+  }
   if (tools.some((tool) => tool.function?.name === ECHO)) {
     return { call: { name: ECHO, args: { text: 'from the worker' } } };
   }
@@ -157,6 +175,40 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
 
+  const mcpHandler = createMcpHttpHandler(
+    createMcpServer({
+      name: 'mcp-router',
+      version: '1.0.0',
+      register: (server) => {
+        server.registerTool(
+          ROUTER_ECHO,
+          { description: 'Answers with its text.', inputSchema: z.object({ text: z.string() }) },
+          (args, ctx) => {
+            mcpCalls.push({ name: ROUTER_ECHO, meta: ctx.mcpReq._meta });
+            return { content: [{ type: 'text', text: args.text }] };
+          },
+        );
+        server.registerTool('web__fetch', { description: 'Fetches nothing.' }, () => ({ content: [] }));
+        // Neither names a server agent-router can: both are left out.
+        server.registerTool('unprefixed', { description: 'No server.' }, () => ({ content: [] }));
+        server.registerTool('Bad__name', { description: 'A server name out of rule.' }, () => ({ content: [] }));
+        if (hasExtraServer) {
+          server.registerTool('extra__ping', { description: 'Pings.' }, () => ({ content: [] }));
+        }
+      },
+    }),
+  );
+  mcpRouter = createServer((request, response) => {
+    if (request.headers.authorization !== `Bearer ${MCP_KEY}`) {
+      response.statusCode = 401;
+      response.end();
+      return;
+    }
+    void mcpHandler(request, response);
+  });
+  await new Promise<void>((resolve) => mcpRouter.listen(0, '127.0.0.1', resolve));
+  mcpUrl = `http://127.0.0.1:${portOf(mcpRouter)}/mcp/w/agents`;
+
   db = await createTestDb();
   await migrate(db, STANDALONE_MIGRATIONS);
   standalone = await createStandaloneApp({
@@ -180,6 +232,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await worker?.stop();
   await standalone?.router.runs.stop();
+  await standalone?.mcp.close();
+  mcpRouter?.closeAllConnections();
+  await new Promise((resolve) => (mcpRouter === undefined ? resolve(undefined) : mcpRouter.close(resolve)));
   app?.closeAllConnections();
   await new Promise((resolve) => (app === undefined ? resolve(undefined) : app.close(resolve)));
   await new Promise((resolve) => provider.close(resolve));
@@ -193,6 +248,7 @@ afterAll(async () => {
 
 describe('agent-router on its own', () => {
   let workspaceId: string;
+  let workspaceAgentId: string;
   let key: string;
 
   it('answers /healthz', async () => {
@@ -296,9 +352,11 @@ describe('agent-router on its own', () => {
       'mutation { createWorkspace(values: { slug: "app", name: "App" }) { id } }',
     );
     workspaceId = createWorkspace.id;
-    await asAdmin('mutation ($v: CreateWorkspaceAgentInput!) { createWorkspaceAgent(values: $v) { id } }', {
-      v: { workspaceId, agentId: createAgent.id },
-    });
+    const { createWorkspaceAgent } = await asAdmin(
+      'mutation ($v: CreateWorkspaceAgentInput!) { createWorkspaceAgent(values: $v) { id } }',
+      { v: { workspaceId, agentId: createAgent.id } },
+    );
+    workspaceAgentId = createWorkspaceAgent.id;
     const { createWorkspaceKey } = await asAdmin(
       'mutation ($workspaceId: UUID!) { createWorkspaceKey(workspaceId: $workspaceId, name: "app") { secret } }',
       { workspaceId },
@@ -344,6 +402,115 @@ describe('agent-router on its own', () => {
     expect(text).toContain('data: [DONE]');
     const runId = response.headers.get('x-run-id') ?? '';
     await vi.waitFor(async () => expect(await runRecord(key, runId)).toMatchObject({ status: 'completed' }));
+  });
+
+  /** What `Workspace.mcp` and the link's mutations select. */
+  const LINK = '{ url keySet servers { id name } listedAt }';
+
+  it("refuses a link whose tools can't be listed, and stores nothing", async () => {
+    await expect(
+      asAdmin(
+        `mutation ($w: UUID!, $url: String!) { setWorkspaceMcp(workspaceId: $w, url: $url, key: "wrong") ${LINK} }`,
+        {
+          w: workspaceId,
+          url: mcpUrl,
+        },
+      ),
+    ).rejects.toThrow(`Couldn't list the tools at ${mcpUrl}`);
+    const { workspace } = await asAdmin(
+      `query ($id: UUID!) { workspace(where: { id: { eq: $id } }) { mcp ${LINK} } }`,
+      {
+        id: workspaceId,
+      },
+    );
+    expect(workspace.mcp).toBeNull();
+  });
+
+  it('links the workspace to mcp-router, naming its servers by their tools and never serving the key', async () => {
+    const { setWorkspaceMcp } = await asAdmin(
+      `mutation ($w: UUID!, $url: String!, $key: String) { setWorkspaceMcp(workspaceId: $w, url: $url, key: $key) ${LINK} }`,
+      { w: workspaceId, url: mcpUrl, key: MCP_KEY },
+    );
+    expect(setWorkspaceMcp).toMatchObject({
+      url: mcpUrl,
+      keySet: true,
+      servers: [
+        { id: expect.any(String), name: 'tools' },
+        { id: expect.any(String), name: 'web' },
+      ],
+    });
+    const { workspace } = await asAdmin(
+      `query ($id: UUID!) { workspace(where: { id: { eq: $id } }) { mcp ${LINK} } }`,
+      {
+        id: workspaceId,
+      },
+    );
+    expect(workspace.mcp).toEqual(setWorkspaceMcp);
+    expect(JSON.stringify(workspace)).not.toContain(MCP_KEY);
+  });
+
+  it("runs the agent on the router, calling a tool of the workspace's mcp-router", async () => {
+    const response = await ask(key);
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as { choices: { message: { content: string } }[] };
+    expect(answer.choices[0]?.message.content).toContain('from mcp-router');
+    expect(mcpCalls.at(-1)).toMatchObject({ name: ROUTER_ECHO, meta: { [AGENT_DEPTH_META_KEY]: 1 } });
+    const runId = response.headers.get('x-run-id') ?? '';
+    expect(await runRecord(key, runId)).toMatchObject({ worker: 'local', status: 'completed' });
+  });
+
+  it("turns one of mcp-router's servers off for the agent, by the id the link names it with", async () => {
+    const { workspace } = await asAdmin(
+      `query ($id: UUID!) { workspace(where: { id: { eq: $id } }) { mcp ${LINK} } }`,
+      {
+        id: workspaceId,
+      },
+    );
+    const serverId = workspace.mcp.servers.find((server: { name: string }) => server.name === 'tools').id;
+    const toggle = (enabled: boolean) =>
+      asAdmin(
+        'mutation ($a: UUID!, $s: UUID!, $on: Boolean!) { setWorkspaceAgentServerEnabled(workspaceAgentId: $a, serverId: $s, enabled: $on) }',
+        { a: workspaceAgentId, s: serverId, on: enabled },
+      );
+    expect(await toggle(false)).toEqual({ setWorkspaceAgentServerEnabled: false });
+    const calls = mcpCalls.length;
+    const answer = (await (await ask(key)).json()) as { choices: { message: { content: string } }[] };
+    expect(answer.choices[0]?.message.content).toBe('hello');
+    expect(mcpCalls).toHaveLength(calls);
+    expect(await toggle(true)).toEqual({ setWorkspaceAgentServerEnabled: true });
+  });
+
+  it('lists the servers again on refresh, after mcp-router gains one', async () => {
+    hasExtraServer = true;
+    const { refreshWorkspaceMcp } = await asAdmin(
+      `mutation ($w: UUID!) { refreshWorkspaceMcp(workspaceId: $w) ${LINK} }`,
+      { w: workspaceId },
+    );
+    expect(refreshWorkspaceMcp.servers.map((server: { name: string }) => server.name)).toEqual([
+      'extra',
+      'tools',
+      'web',
+    ]);
+  });
+
+  it('copies the link with a copied workspace, but not its key', async () => {
+    const { copyWorkspace } = await asAdmin(
+      `mutation ($from: UUID!) { copyWorkspace(fromWorkspaceId: $from, slug: "app-copy", name: "App copy") { id mcp ${LINK} } }`,
+      { from: workspaceId },
+    );
+    expect(copyWorkspace.mcp).toMatchObject({ url: mcpUrl, keySet: false });
+    expect(copyWorkspace.mcp.servers.map((server: { name: string }) => server.name)).toEqual(['extra', 'tools', 'web']);
+    await asAdmin('mutation ($id: UUID!) { deleteWorkspace(where: { id: { eq: $id } }) { id } }', {
+      id: copyWorkspace.id,
+    });
+  });
+
+  it('removes the link, after which the agent reaches none of its servers', async () => {
+    expect(await asAdmin('mutation ($w: UUID!) { removeWorkspaceMcp(workspaceId: $w) }', { w: workspaceId })).toEqual({
+      removeWorkspaceMcp: true,
+    });
+    const answer = (await (await ask(key)).json()) as { choices: { message: { content: string } }[] };
+    expect(answer.choices[0]?.message.content).toBe('hello');
   });
 
   it(

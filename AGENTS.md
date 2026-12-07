@@ -39,14 +39,14 @@ The same folders as ai-router's `server/`, so the host can switch to this packag
 | `server/workspaces/` | workspaces' keys, worker, copy and per-agent switches, as GraphQL fields | all of the above |
 | `server/graphql/` | this package's schema: building it, its abilities and permissions, write guards, database errors | everything here |
 | `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
-| `server/standalone/` | the MVP's minimal host: env config, its providers table and their `/graphql` fields, providers as the models port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
+| `server/standalone/` | the MVP's minimal host: env config, its providers table and their `/graphql` fields, providers as the models port, each workspace's mcp-router link as the tools port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
 | `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
 | `worker/` | the worker program, its local servers and the `workdir` server; its package's `README.md` and `_agents/docs/` | `server/core`, `server/runner`, `server/tools` |
 | `scripts/` | building the worker package | |
 | `tests/` | Vitest, and `worker-consumer/`, which CI runs against the packed worker | |
 | `_agents/` | the plan; `_agents/docs/` is the standalone host's pages | |
 | `drizzle/` | this package's migrations, committed | |
-| `drizzle-standalone/` | the standalone host's own migrations (its providers), applied after the package's, committed | |
+| `drizzle-standalone/` | the standalone host's own migrations (its providers and workspace links), applied after the package's, committed | |
 
 ## Two sets of docs
 
@@ -73,8 +73,10 @@ ai-router's `AGENTS.md` holds the invariants this code keeps. These are the ones
   never read a host table.
 - **Only `server/standalone/` reads the environment.** The package takes everything from its host; the standalone
   host is one, and nothing outside it imports it.
-- **The standalone host has no router MCP servers.** Its tools port refuses every call; a run gets tools only from its
-  worker's local servers.
+- **The standalone host's MCP servers are mcp-router's.** A workspace has at most one link: an endpoint that merges
+  servers (`/mcp/w/<slug>`) and its key (`server/standalone/mcp-links.ts`). The router lists and calls its tools; a
+  worker never sees the link. A server is only the name before `__` in its tools, with one id per name router-wide
+  (`serverIdOf`), so never keep a server's config here: that is mcp-router's job.
 - **Admin roles are this package's own** (`server/core/admin-roles.ts`). A run's caller carries every package's roles,
   and code here checks only its own.
 

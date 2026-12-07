@@ -85,5 +85,5 @@ A workspace key starts `air_`, and a worker key `aiw_`. Either goes in `Authoriz
 
 - **People:** one admin, with no accounts and no other roles.
 - **Models:** no pools, balancing, usage or price records, or provider health checks.
-- **Tools:** no MCP servers of its own. A run's tools come from its [worker](workers.md), or from the app that asked.
+- **Tools:** no MCP servers of its own. A workspace links to an mcp-router workspace, whose servers its runs reach ([Link a workspace to mcp-router](graphql-admin.md#link-a-workspace-to-mcp-router)); a run also reaches its [worker](workers.md)'s own servers, and the app's tools.
 - **The rest:** no UI and no rate limiting.
