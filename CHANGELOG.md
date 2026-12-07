@@ -1,3 +1,9 @@
+# [0.17.0](https://github.com/cubicecho/agent-router/compare/v0.16.0...v0.17.0) (2026-12-07)
+
+### Features
+
+* **standalone:** link each workspace to an mcp-router endpoint ([1e7ad19](https://github.com/cubicecho/agent-router/commit/1e7ad1938afbb114ca8d80e91f8aa3701ff0920c)), closes [#32](https://github.com/cubicecho/agent-router/issues/32)
+
 # [0.16.0](https://github.com/cubicecho/agent-router/compare/v0.15.0...v0.16.0) (2026-12-07)
 
 ### Features

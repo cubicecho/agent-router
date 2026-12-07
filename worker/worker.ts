@@ -12,11 +12,10 @@ import {
 } from '../server/runner/protocol.ts';
 import { type Channel, openChannel } from './channel.ts';
 import type { WorkerConfig } from './config.ts';
-import type { WorkdirSettings, WorkerProgramSettings } from './defaults.ts';
+import type { WorkerProgramSettings } from './defaults.ts';
 import { createRunHost, type RunHost } from './run.ts';
 import { type LocalServers, startLocalServers } from './servers.ts';
 import { workerVersion } from './version.ts';
-import type { GitRunner } from './workdir/git.ts';
 
 /** What the worker talks to besides its config. Tests pass stand-ins. */
 export interface WorkerDeps {
@@ -38,12 +37,8 @@ export interface WorkerDeps {
    * @defaultValue `process.env`
    */
   baseEnv?: NodeJS.ProcessEnv;
-  /** Runs git for `workdir`. */
-  git?: GitRunner;
   /** Settings that replace the defaults: the channel's, the runs', the local servers'. */
   settings?: Partial<WorkerSettings & WorkerProgramSettings>;
-  /** Settings for `workdir`. */
-  workdir?: Partial<WorkdirSettings>;
   /**
    * The models the loop offers, for a `runtime` that calls its model itself rather than through the assignment's
    * `fetch`. Said in the hello: the router then sends this worker only the runs of agents that name one of them, as
@@ -77,8 +72,8 @@ export interface RunningWorker {
  * @returns The running worker.
  */
 export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): Promise<RunningWorker> {
-  const { url, key, root, host, servers, hostWarning, maxConcurrentRuns = null } = config;
-  const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, git, settings = {}, workdir, models } = deps;
+  const { url, key, host, servers, hostWarning, maxConcurrentRuns = null } = config;
+  const { fetch = globalThis.fetch, runtime = { runAgentLoop }, baseEnv, settings = {}, models } = deps;
   if (hostWarning !== undefined) {
     console.warn(`[worker] ${hostWarning}`);
   }
@@ -107,11 +102,8 @@ export async function startWorker(config: WorkerConfig, deps: WorkerDeps = {}): 
 
   const local = await startLocalServers(
     {
-      root,
       servers,
       ...(baseEnv === undefined ? {} : { baseEnv }),
-      ...(git === undefined ? {} : { git }),
-      ...(workdir === undefined ? {} : { workdir }),
       onChange: () => {
         // A channel that is down says the new tools in the hello it opens with.
         if (channel?.isOpen()) {

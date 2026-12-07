@@ -92,7 +92,7 @@ export function createStandaloneGraphQL({
     schema: withHostFields(router.schema, { providers, models, links, mcp, publicUrl }),
     graphqlEndpoint: '/graphql',
     graphiql: isProduction === false,
-    logging: graphqlLogger,
+    logging: graphqlLogger(),
     requestId: REQUEST_ID,
     // On a trusted network the schema is no secret, and tools such as Symphony read it by introspection.
     plugins: [

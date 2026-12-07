@@ -10,7 +10,8 @@ Each entry is a mistake made running a worker or building on its library, what h
 - [Reading a process that stays up as connected](#reading-a-process-that-stays-up-as-connected)
 - [Running two workers on one key](#running-two-workers-on-one-key)
 - [Expecting runs to queue](#expecting-runs-to-queue)
-- [Expecting open_repo to update a checkout](#expecting-open_repo-to-update-a-checkout)
+- [Sharing one checkout between runs](#sharing-one-checkout-between-runs)
+- [Reading a token from the environment in the servers file](#reading-a-token-from-the-environment-in-the-servers-file)
 - [Calling the model without config.fetch](#calling-the-model-without-configfetch)
 - [Awaiting executeRun for a throw](#awaiting-executerun-for-a-throw)
 - [Reading the config to check it](#reading-the-config-to-check-it)
@@ -26,7 +27,7 @@ A command server inherits only `PATH`, `HOME`, `LANG`, `TERM` and `USER`. A toke
 
 ## Trusting the start to mean every server started
 
-A server that fails to start, is named `workdir`, or has a name like `My Tools` is left out with one `[worker] leaving out the local server` line on stderr. The worker connects, and runs just lack its tools. Check what started:
+A server that fails to start, or has a name like `My Tools`, is left out with one `[worker] leaving out the local server` line on stderr. The worker connects, and runs just lack its tools. Check what started:
 
 ```ts
 import { readWorkerConfig, startWorker } from '@cubicecho/agent-router-worker';
@@ -43,11 +44,13 @@ if (missing.length > 0) {
 
 ## Forgetting WORKER_CONFIG
 
-With no `WORKER_CONFIG`, the worker starts with `workdir` alone and raises no error. A `worker.json` in the current directory isn't found by itself:
+With no `WORKER_CONFIG`, the worker starts with no servers, so its runs have no tools of the worker's, and it raises no error. A `worker.json` in the current directory isn't found by itself:
 
 ```bash
 WORKER_CONFIG=./worker.json agent-router-worker
 ```
+
+Start from the `worker-config.example.json` the package ships: [install and run](01-install.md#a-config-to-start-from).
 
 ## Writing cwd relative to the shell
 
@@ -81,9 +84,17 @@ The router keeps one channel per worker. A second process on the same key takes 
 
 The router sends a worker at most its limit of runs at once: 8 unless an admin set another, or lower when `WORKER_MAX_CONCURRENT_RUNS` says so. Past it, a run goes to another worker or is refused with 503 `worker_busy`, and nothing is recorded or queued, so the app tries again. Raise the limit in the router, or add a worker, for more.
 
-## Expecting open_repo to update a checkout
+## Sharing one checkout between runs
 
-`workdir__open_repo` clones once. After that it returns the checkout as the last run left it, `cloned: false`, branch and changes included. Give the agent a tool that runs git, or remove the checkout under `WORKER_ROOT`, to start fresh.
+Every run on a worker sees the same work root and the same git server. Two runs that work in one clone switch each other's branch and commit each other's changes. Give each run a worktree of its own, at `${WORKER_ROOT}/wt/<branch>`, and have it pass `path` to every git tool. `git_set_working_dir` sets one folder for the whole server, so a prompt that uses it moves every other run too. The convention, and a prompt that keeps to it, are in [local servers](local-servers.md#working-on-a-repo).
+
+## Reading a token from the environment in the servers file
+
+`${WORKER_ROOT}` is the only name the servers file fills in. `"GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}"` refuses the file with `servers.github.env.GITHUB_PERSONAL_ACCESS_TOKEN holds ${GITHUB_TOKEN}`, and the worker exits 1. Write the token in the file, and keep the file readable only by the worker's user:
+
+```bash
+chmod 600 worker.json
+```
 
 ## Calling the model without config.fetch
 

@@ -38,6 +38,8 @@ export const WORKER_PACKAGE = Object.freeze({
   libraryTypes: 'types/worker/lib.d.ts',
   /** The pages for agents using the package, from `worker/` at the same path. */
   docs: '_agents/docs',
+  /** A `WORKER_CONFIG` file to start from, from `worker/` at the same path. */
+  exampleConfig: 'worker-config.example.json',
   /** The index of those pages, generated. */
   llms: 'llms.txt',
   /** agent-core's own floor. */
@@ -46,7 +48,7 @@ export const WORKER_PACKAGE = Object.freeze({
    * The packages the bundles leave as imports, installed beside them in the ranges this repo's `package.json` gives.
    * Everything else the worker loads is bundled in, or left out as unused.
    */
-  dependencies: ['@cubicecho/mcp-host', '@modelcontextprotocol/client', 'eventsource-parser', 'zod'],
+  dependencies: ['@modelcontextprotocol/client', 'eventsource-parser', 'zod'],
   /**
    * Left as imports too, but installed by the program that installs the package: its loop and its types are
    * agent-core's, so it must use the same copy.
@@ -129,7 +131,7 @@ async function repoRanges(names: readonly string[]): Promise<Record<string, stri
 
 /**
  * Builds the worker package: the command and the library bundled for Node 22, the library's declarations, its
- * manifest, its README and licence, and its agent docs with their index.
+ * manifest, its README and licence, the example `WORKER_CONFIG`, and its agent docs with their index.
  *
  * @param options - Where to write it, and its version.
  * @returns The bundles' paths.
@@ -184,6 +186,7 @@ export async function buildWorkerPackage({ outDir, version }: WorkerPackageOptio
       WORKER_PACKAGE.types,
       WORKER_PACKAGE.llms,
       WORKER_PACKAGE.docs,
+      WORKER_PACKAGE.exampleConfig,
       'README.md',
       'LICENSE',
     ],
@@ -198,6 +201,8 @@ export async function buildWorkerPackage({ outDir, version }: WorkerPackageOptio
   await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   await copyFile(path.join(ROOT, 'LICENSE'), path.join(outDir, 'LICENSE'));
   await copyFile(path.join(WORKER_SOURCE, 'README.md'), path.join(outDir, 'README.md'));
+  const { exampleConfig } = WORKER_PACKAGE;
+  await copyFile(path.join(WORKER_SOURCE, exampleConfig), path.join(outDir, exampleConfig));
   await cp(path.join(WORKER_SOURCE, WORKER_PACKAGE.docs), path.join(outDir, WORKER_PACKAGE.docs), { recursive: true });
   await copyFile(path.join(WORKER_SOURCE, LLMS_CONFIG), path.join(outDir, LLMS_CONFIG));
   writeLlms(outDir, planLlms({ root: outDir }));

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -22,8 +22,8 @@ import { type FakeRouter, HANG, startFakeRouter } from './fake-router.ts';
 
 /** The worker's key, as the fake router expects it. */
 const KEY = 'aiw_test-key';
-/** The local tool, as the model calls it. */
-const LIST_DIR = 'workdir__list_dir';
+/** The local tool, as the model calls it: the fixture's, which reports its folder. */
+const CWD = 'fixture__cwd';
 /** The router tool, as the model calls it. */
 const ECHO = 'fix_ture__echo';
 /** The stdio fixture the tools tests use, which can grow a tool. */
@@ -32,7 +32,7 @@ const FIXTURE = fileURLToPath(new URL('../tools/fixtures/stdio-server.ts', impor
 const FAST = { eventFlushMs: 10, reconnectMinMs: 20, reconnectMaxMs: 50, sendRetryMs: 10, stopDeadlineMs: 2_000 };
 
 /**
- * Builds a stretch that reaches `workdir`'s `list_dir` on the worker and the router's echo tool.
+ * Builds a stretch that reaches the fixture's `cwd` on the worker and the router's echo tool.
  *
  * @param runId - The run.
  * @returns The assignment.
@@ -42,7 +42,7 @@ function assignment(runId: string): RunAssignment {
     { spec: AGENT_SPEC, endpoint: { baseUrl: MODELS_BASE_URL }, model: { model: 'fake/m1' } },
   ]);
   const targets: Record<string, ToolTarget> = {
-    [LIST_DIR]: { origin: TOOL_ORIGIN_LOCAL, server: 'workdir', tool: 'list_dir' },
+    [CWD]: { origin: TOOL_ORIGIN_LOCAL, server: 'fixture', tool: 'cwd' },
     [ECHO]: { origin: TOOL_ORIGIN_ROUTER, server: 'server-1', tool: 'echo' },
   };
   return {
@@ -92,25 +92,19 @@ afterEach(async () => {
 });
 
 describe('the worker program', () => {
-  it("dials in with its key and says workdir's tools in its hello", async () => {
+  it('dials in with its key and says no servers in its hello when it is given none', async () => {
     await start();
     const [hello] = router.hellos;
     expect(hello?.host).toBe('test-host');
-    expect(hello?.servers.map(({ name }) => name)).toEqual(['workdir']);
-    expect(hello?.servers[0]?.tools.map(({ name }) => name).sort()).toEqual(['list_dir', 'open_repo']);
+    expect(hello?.servers).toEqual([]);
     const channel = router.heard.find(({ path }) => path === '/workers/channel');
     expect(channel?.authorization).toBe(`Bearer ${KEY}`);
     expect(router.heard.every(({ authorization }) => authorization === `Bearer ${KEY}`)).toBe(true);
   });
 
   it('runs a local tool itself, sends a router tool to the tools door, and finishes ok', async () => {
-    await writeFile(join(root, 'notes.txt'), 'hi');
-    router.replies.push(
-      { id: 'c1', name: LIST_DIR, args: { path: '.' } },
-      { id: 'c2', name: ECHO, args: { text: 'hi' } },
-      'all done',
-    );
-    await start();
+    router.replies.push({ id: 'c1', name: CWD, args: {} }, { id: 'c2', name: ECHO, args: { text: 'hi' } }, 'all done');
+    await start({ config: { servers: { fixture: { command: process.execPath, args: [FIXTURE], cwd: root } } } });
     router.send(ChannelMessageType.Assign, { type: ChannelMessageType.Assign, assignment: assignment('run-1') });
     await vi.waitFor(() => expect(router.finishes.has('run-1')).toBe(true));
 
@@ -120,12 +114,12 @@ describe('the worker program', () => {
       { server: 'server-1', tool: 'echo', args: { text: 'hi' }, call: { id: expect.any(String), name: ECHO } },
     ]);
     const transcript = JSON.stringify(outcome?.ok ? outcome.messages : []);
-    expect(transcript).toContain('notes.txt');
+    expect(transcript).toContain(JSON.stringify(await realpath(root)).slice(1, -1));
     expect(transcript).toContain('all done');
 
     const events = router.events.get('run-1') ?? [];
     const results = events.filter(({ kind }) => kind === RunEventKind.ToolResult).map(({ name }) => name);
-    expect(results).toEqual([LIST_DIR, ECHO]);
+    expect(results).toEqual([CWD, ECHO]);
     // Every event arrived before the finish was sent.
     const finishAt = router.heard.findIndex(({ path }) => path.endsWith(WorkerDoor.Finish));
     const lastEventsAt = router.heard.findLastIndex(({ path }) => path.endsWith(WorkerDoor.Events));

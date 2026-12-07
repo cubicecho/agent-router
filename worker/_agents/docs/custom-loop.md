@@ -79,11 +79,11 @@ const assignment: RunAssignment = {
   prompt: [],
   messages: [{ role: 'user', content: 'What is in the work root?' }],
   loaded: [],
-  tools: [{ type: 'function', function: { name: 'workdir__list_dir', parameters: { type: 'object' } } }],
+  tools: [{ type: 'function', function: { name: 'files__list_directory', parameters: { type: 'object' } } }],
   catalog: [
-    { id: 'workdir', label: 'workdir', tools: [{ name: 'workdir__list_dir', description: 'Lists a folder.' }] },
+    { id: 'files', label: 'files', tools: [{ name: 'files__list_directory', description: 'Lists a folder.' }] },
   ],
-  targets: { workdir__list_dir: { origin: TOOL_ORIGIN_LOCAL, server: 'workdir', tool: 'list_dir' } },
+  targets: { files__list_directory: { origin: TOOL_ORIGIN_LOCAL, server: 'files', tool: 'list_directory' } },
   appTools: [],
 };
 
@@ -106,7 +106,7 @@ const ports: RunPorts = {
   modelFetch: async (url) =>
     String(url).endsWith('/chat/completions') ? streamed('Nothing yet.') : new Response('not found', { status: 404 }),
   callRouterTool: async (server, tool) => `${server} has no ${tool} here`,
-  callLocalTool: async () => '{"entries":[]}',
+  callLocalTool: async () => '[FILE] notes.txt',
   publish: (event) => {
     seq += 1;
     return stamp(event, assignment.runId, seq, Date.now());
@@ -127,14 +127,13 @@ Set the endpoint's `baseUrl` to exactly `http://models.ai-router.invalid/v1`, as
 
 ## Other things startWorker takes
 
-`deps` also takes `models`, the models a loop of your own offers, which the hello says; `fetch` for the requests to the router, `baseEnv` for what command servers inherit, `git` for `workdir`, and `settings` and `workdir` to change timeouts and limits. The declarations document each field.
+`deps` also takes `models`, the models a loop of your own offers, which the hello says; `fetch` for the requests to the router, `baseEnv` for what command servers inherit, and `settings` to change timeouts and limits. The declarations document each field.
 
 ```ts
 import { readWorkerConfig, startWorker } from '@cubicecho/agent-router-worker';
 
 const worker = await startWorker(readWorkerConfig(process.env), {
   settings: { reconnectMaxMs: 10_000, stopDeadlineMs: 4_000 },
-  workdir: { cloneTimeoutMs: 120_000 },
 });
 console.log(worker.runs.held(), worker.channel.isOpen());
 ```

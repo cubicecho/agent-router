@@ -45,7 +45,7 @@ Each folder may import only what its row says (the layering a host relies on to 
 | `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
 | `server/standalone/` | the standalone host: env config, its providers and MCP links tables and their `/graphql` fields, providers as the models port, the MCP links as the tools port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
 | `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
-| `worker/` | the worker program, its channel to the router, its local servers and the built-in `workdir` server; its package's `README.md` and `_agents/docs/` | `server/core`, `server/runner`, `server/tools` |
+| `worker/` | the worker program, its channel to the router, and its local servers; its package's `README.md`, `_agents/docs/` and `worker-config.example.json` | `server/core`, `server/runner`, `server/tools` |
 | `scripts/` | building the worker package | |
 | `tests/` | Vitest, on PGlite with the real migrations and the test host (`tests/fake-host.ts`); `worker-consumer/`, which CI runs against the packed worker | |
 | `_agents/` | these notes and the plan; `_agents/docs/` is the standalone host's user docs | |

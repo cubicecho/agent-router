@@ -187,8 +187,8 @@ Grouped by area, in the order a newcomer meets them.
 - **Remote worker:** the worker program (`@cubicecho/agent-router-worker`) on another machine, dialling in with its
   worker key and keeping a channel open. Owner: `server/workers/remote.ts`, `registry.ts`; `worker/`.
 - **Worker key:** the secret a remote worker dials in with. Owner: `workers.key_hash`.
-- **Local server:** an MCP server a remote worker runs for its runs, from its `WORKER_CONFIG`, including the built-in
-  `workdir`. Owner: `worker/servers.ts`, `worker/workdir/`.
+- **Local server:** an MCP server a remote worker runs for its runs, from its `WORKER_CONFIG`, where `${WORKER_ROOT}`
+  is filled in. Owner: `worker/config.ts`, `worker/servers.ts`.
 - **Standard loop, own loop:** a worker either runs agent-core's loop, calling models through the router with the
   providers it is given, or its own loop, which offers models of its own. Owner: `workers.models`,
   `worker_providers`; `worker/run.ts`.

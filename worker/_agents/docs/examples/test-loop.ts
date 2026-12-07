@@ -11,11 +11,11 @@ const assignment: RunAssignment = {
   prompt: [],
   messages: [{ role: 'user', content: 'What is in the work root?' }],
   loaded: [],
-  tools: [{ type: 'function', function: { name: 'workdir__list_dir', parameters: { type: 'object' } } }],
+  tools: [{ type: 'function', function: { name: 'files__list_directory', parameters: { type: 'object' } } }],
   catalog: [
-    { id: 'workdir', label: 'workdir', tools: [{ name: 'workdir__list_dir', description: 'Lists a folder.' }] },
+    { id: 'files', label: 'files', tools: [{ name: 'files__list_directory', description: 'Lists a folder.' }] },
   ],
-  targets: { workdir__list_dir: { origin: TOOL_ORIGIN_LOCAL, server: 'workdir', tool: 'list_dir' } },
+  targets: { files__list_directory: { origin: TOOL_ORIGIN_LOCAL, server: 'files', tool: 'list_directory' } },
   appTools: [],
 };
 
@@ -38,7 +38,7 @@ const ports: RunPorts = {
   modelFetch: async (url) =>
     String(url).endsWith('/chat/completions') ? streamed('Nothing yet.') : new Response('not found', { status: 404 }),
   callRouterTool: async (server, tool) => `${server} has no ${tool} here`,
-  callLocalTool: async () => '{"entries":[]}',
+  callLocalTool: async () => '[FILE] notes.txt',
   publish: (event) => {
     seq += 1;
     return stamp(event, assignment.runId, seq, Date.now());

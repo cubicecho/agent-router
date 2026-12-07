@@ -38,6 +38,8 @@ const RUNTIME_SPECIFIER =
 const BUNDLE_IMPORT = /^(?:import|export)\s[^;]*?from\s*"([^"]+)"|^import\s*"([^"]+)"/gm;
 /** An example a page quotes: the file it names, then the fence that repeats it. */
 const QUOTED_EXAMPLE = /<!-- example: (\S+) -->\n```ts\n([\s\S]*?)```/g;
+/** The install page's copy of the example `WORKER_CONFIG`: the fence after its marker. */
+const QUOTED_CONFIG = /<!-- worker-config\.example\.json -->\n```json\n([\s\S]*?)```/;
 
 /**
  * Follows the worker's runtime imports from the command's and the library's entry points.
@@ -120,7 +122,13 @@ describe('the worker package', () => {
   it('carries its README, licence, agent docs and their index', async () => {
     const manifest = JSON.parse(await readFile(path.join(outDir, 'package.json'), 'utf8')) as { files: string[] };
     expect(manifest.files).toEqual(
-      expect.arrayContaining(['README.md', 'LICENSE', WORKER_PACKAGE.llms, WORKER_PACKAGE.docs]),
+      expect.arrayContaining([
+        'README.md',
+        'LICENSE',
+        WORKER_PACKAGE.llms,
+        WORKER_PACKAGE.docs,
+        WORKER_PACKAGE.exampleConfig,
+      ]),
     );
     expect(manifest.files).not.toContain('_agents');
     const pages = await readdir(path.join(ROOT, 'worker', WORKER_PACKAGE.docs), { recursive: true });
@@ -129,7 +137,7 @@ describe('the worker package', () => {
     for (const page of pages.filter((name) => name.endsWith('.md'))) {
       expect(index).toContain(`(${WORKER_PACKAGE.docs}/${page})`);
     }
-    for (const file of ['README.md', 'LICENSE']) {
+    for (const file of ['README.md', 'LICENSE', WORKER_PACKAGE.exampleConfig]) {
       expect((await readFile(path.join(outDir, file), 'utf8')).length).toBeGreaterThan(0);
     }
   });
@@ -145,6 +153,12 @@ describe('the worker package', () => {
     for (const [, file = '', code] of quoted) {
       expect(code).toBe(await readFile(path.join(docs, file), 'utf8'));
     }
+  });
+
+  it('quotes the example WORKER_CONFIG in the install page as the file is', async () => {
+    const page = await readFile(path.join(ROOT, 'worker', WORKER_PACKAGE.docs, '01-install.md'), 'utf8');
+    const example = await readFile(path.join(ROOT, 'worker', WORKER_PACKAGE.exampleConfig), 'utf8');
+    expect(page.match(QUOTED_CONFIG)?.[1]).toBe(example);
   });
 
   it("takes each dependency's range from the repo's own, with agent-core as a peer", async () => {

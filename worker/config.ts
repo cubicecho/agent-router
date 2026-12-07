@@ -15,6 +15,10 @@ const HOME = '~';
 const DOCKER_MARKER = '/.dockerenv';
 /** A container id, short or full, as a container's own host name. */
 const CONTAINER_ID = /^(?:[0-9a-f]{12}|[0-9a-f]{64})$/;
+/** A `${NAME}` in a server's `args`, `env` values, `cwd` or `url`. */
+const PLACEHOLDER = /\$\{([^}]*)\}/g;
+/** The one placeholder the servers file may use: the resolved work root. */
+const ROOT_PLACEHOLDER = 'WORKER_ROOT';
 
 /** A local server the worker starts itself: a command, run as the worker's user. */
 const commandServerSchema = z.strictObject({
@@ -76,12 +80,12 @@ export interface WorkerConfig {
    * name is its id. `startWorker` logs it. Absent when `host` is fine.
    */
   hostWarning?: string;
-  /** Its own servers, by name, with each command server's `cwd` made absolute. */
   /**
    * The most runs it runs at once, whatever the router's limit, from `WORKER_MAX_CONCURRENT_RUNS`. It says it in its
    * hello, so the router sends no more. Absent for no limit of its own.
    */
   maxConcurrentRuns?: number;
+  /** Its own servers, by name, with `${WORKER_ROOT}` filled in and each command server's `cwd` made absolute. */
   servers: Record<string, LocalServerConfig>;
 }
 
@@ -129,13 +133,64 @@ function describeIssues(error: z.ZodError): string {
 }
 
 /**
+ * Fills in each `${WORKER_ROOT}` in a value from the servers file.
+ *
+ * @param text - The value as written.
+ * @param root - The resolved work root.
+ * @param where - Where the value is in the file, such as `servers.git.env.GIT_BASE_DIR`, for the error.
+ * @returns The value with the work root in place of each placeholder.
+ * @throws WorkerConfigError when it holds a `${...}` other than `${WORKER_ROOT}`.
+ */
+function fillRoot(text: string, root: string, where: string): string {
+  return text.replace(PLACEHOLDER, (placeholder, name: string) => {
+    if (name !== ROOT_PLACEHOLDER) {
+      throw new WorkerConfigError(
+        `WORKER_CONFIG's ${where} holds ${placeholder}, which the worker doesn't fill in: \${${ROOT_PLACEHOLDER}} is the only one. Write other values out.`,
+      );
+    }
+    return root;
+  });
+}
+
+/**
+ * Fills in `${WORKER_ROOT}` in one server's `args`, `env` values, `cwd` and `url`, and makes its `cwd` absolute.
+ *
+ * @param name - The server's name, for the error.
+ * @param server - The server as the file has it.
+ * @param root - The resolved work root.
+ * @param folder - The folder that holds the file, which a relative `cwd` is relative to.
+ * @returns The server, ready to start.
+ * @throws WorkerConfigError when a value holds a `${...}` other than `${WORKER_ROOT}`.
+ */
+function resolveServer(name: string, server: LocalServerConfig, root: string, folder: string): LocalServerConfig {
+  const fill = (value: string, field: string): string => fillRoot(value, root, `servers.${name}.${field}`);
+  if ('url' in server) {
+    return { ...server, url: fill(server.url, 'url') };
+  }
+  const { args, env, cwd } = server;
+  const filledEnv =
+    env === undefined
+      ? undefined
+      : Object.fromEntries(Object.entries(env).map(([key, value]) => [key, fill(value, `env.${key}`)]));
+  return {
+    ...server,
+    ...(args === undefined ? {} : { args: args.map((arg, index) => fill(arg, `args.${index}`)) }),
+    ...(filledEnv === undefined ? {} : { env: filledEnv }),
+    ...(cwd === undefined ? {} : { cwd: absolutePath(fill(cwd, 'cwd'), folder) }),
+  };
+}
+
+/**
  * Reads the servers file.
  *
  * @param path - The file, absolute.
- * @returns Its servers, each command server's `cwd` made absolute against the file's folder.
- * @throws WorkerConfigError when the file is missing, isn't JSON or doesn't match the shape.
+ * @param root - The resolved work root, which `${WORKER_ROOT}` becomes.
+ * @returns Its servers, with `${WORKER_ROOT}` filled in and each command server's `cwd` made absolute against the
+ * file's folder.
+ * @throws WorkerConfigError when the file is missing, isn't JSON, doesn't match the shape, or holds a `${...}` other
+ * than `${WORKER_ROOT}`.
  */
-function readServersFile(path: string): Record<string, LocalServerConfig> {
+function readServersFile(path: string, root: string): Record<string, LocalServerConfig> {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'));
@@ -150,12 +205,7 @@ function readServersFile(path: string): Record<string, LocalServerConfig> {
   }
   const folder = dirname(path);
   return Object.fromEntries(
-    Object.entries(parsed.data.servers).map(([name, server]) => {
-      if ('command' in server && server.cwd !== undefined) {
-        return [name, { ...server, cwd: absolutePath(server.cwd, folder) }];
-      }
-      return [name, server];
-    }),
+    Object.entries(parsed.data.servers).map(([name, server]) => [name, resolveServer(name, server, root, folder)]),
   );
 }
 
@@ -204,7 +254,7 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.c
   } catch (error) {
     throw new WorkerConfigError(`WORKER_ROOT is ${root}, which can't be made: ${errorMessage(error)}`);
   }
-  const servers = WORKER_CONFIG ? readServersFile(absolutePath(WORKER_CONFIG, cwd)) : {};
+  const servers = WORKER_CONFIG ? readServersFile(absolutePath(WORKER_CONFIG, cwd), root) : {};
   const host = WORKER_HOST || hostname();
   const hostWarning = WORKER_HOST ? null : containerHostWarning(host, existsSync(DOCKER_MARKER));
   return {
