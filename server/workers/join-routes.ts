@@ -1,12 +1,13 @@
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
+import { createRateLimiter, type RateLimiter } from '@cubicecho/server-kit/rate-limit';
 import express, { type Request, type Response, type Router } from 'express';
+import { GraphQLError } from 'graphql';
 import type { JoinSettings } from '../core/defaults.ts';
-import { HttpStatus, MS_PER_MINUTE } from '../core/wire.ts';
+import { HttpStatus } from '../core/wire.ts';
 import type { DB } from '../db/client.ts';
 import type { SnapshotHost } from '../db/snapshot.ts';
 import { joinAskSchema, joinCollectSchema, WorkerDoor } from '../runner/protocol.ts';
 import { askToJoin, collectJoin } from './joins.ts';
-import { createRateLimiter, type RateLimiter } from './rate-limit.ts';
 
 /** What the join doors talk to. */
 export interface JoinRoutesDeps {
@@ -41,14 +42,20 @@ function refuse(response: Response, status: HttpStatus, code: ErrorCode, error: 
  * @returns True when the request may go on.
  */
 function isLetThrough(limiter: RateLimiter, request: Request, response: Response): boolean {
-  const retryAfter = limiter.hit(request.ip ?? UNKNOWN_ADDRESS);
-  if (retryAfter === null) {
+  try {
+    limiter.hit(request.ip ?? UNKNOWN_ADDRESS);
     return true;
+  } catch (error) {
+    // The kit's limiter refuses with a coded GraphQL error; a door answers it as a 429.
+    if (error instanceof GraphQLError === false || error.extensions.code !== ErrorCode.TooManyRequests) {
+      throw error;
+    }
+    const retryAfter = Number(error.extensions.retryAfter);
+    response.setHeader('retry-after', String(retryAfter));
+    const said = `Too many requests from this address. Try again in ${retryAfter}s.`;
+    refuse(response, HttpStatus.TooManyRequests, ErrorCode.TooManyRequests, said);
+    return false;
   }
-  response.setHeader('retry-after', String(retryAfter));
-  const said = `Too many requests from this address. Try again in ${retryAfter}s.`;
-  refuse(response, HttpStatus.TooManyRequests, ErrorCode.TooManyRequests, said);
-  return false;
 }
 
 /**
@@ -60,10 +67,10 @@ function isLetThrough(limiter: RateLimiter, request: Request, response: Response
  * @returns The router, to mount at `WORKERS_PATH` before the key check.
  */
 export function createJoinRoutes({ db, snapshot, settings, now }: JoinRoutesDeps): Router {
-  const windowMs = settings.windowMinutes * MS_PER_MINUTE;
+  const { windowMinutes } = settings;
   const clock = (): number => now().getTime();
-  const asks = createRateLimiter(settings.asksPerWindow, windowMs, clock);
-  const collects = createRateLimiter(settings.collectsPerWindow, windowMs, clock);
+  const asks = createRateLimiter({ maxAttempts: settings.asksPerWindow, windowMinutes }, clock);
+  const collects = createRateLimiter({ maxAttempts: settings.collectsPerWindow, windowMinutes }, clock);
   const router = express.Router();
   const json = express.json({ limit: settings.bodyLimit });
 
