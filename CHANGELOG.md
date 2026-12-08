@@ -1,3 +1,10 @@
+# [0.20.0](https://github.com/cubicecho/agent-router/compare/v0.19.0...v0.20.0) (2026-12-08)
+
+### Features
+
+* announce the standalone host's /v1 on the LAN behind MDNS_ADVERTISE ([72cd293](https://github.com/cubicecho/agent-router/commit/72cd29315c07a1c9c02e4ec5e83c51be6d494c82)), closes [#35](https://github.com/cubicecho/agent-router/issues/35)
+* let a joining worker find the router on the LAN ([ec8b412](https://github.com/cubicecho/agent-router/commit/ec8b412ede44bbc865b77dbfc66874a6ad031a14)), closes [#22](https://github.com/cubicecho/agent-router/issues/22)
+
 # [0.19.0](https://github.com/cubicecho/agent-router/compare/v0.18.0...v0.19.0) (2026-12-07)
 
 ### Features
