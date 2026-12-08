@@ -1,3 +1,9 @@
+# [0.21.0](https://github.com/cubicecho/agent-router/compare/v0.20.0...v0.21.0) (2026-12-08)
+
+### Features
+
+* let the admin introspect in production ([8ee8e37](https://github.com/cubicecho/agent-router/commit/8ee8e3748779cbf1ce1fe4ae1c7ec4b29055a041))
+
 # [0.20.0](https://github.com/cubicecho/agent-router/compare/v0.19.0...v0.20.0) (2026-12-08)
 
 ### Features
