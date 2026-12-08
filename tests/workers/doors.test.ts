@@ -285,6 +285,26 @@ describe('the worker doors', () => {
   };
 
   /**
+   * Starts a run on a fake worker that holds it, so the test can call the run's doors itself.
+   *
+   * @param [overrides] - Worker settings that differ from `QUICK`.
+   * @returns The worker, and the model door's chat completions address for the run.
+   */
+  const holdRun = async (
+    overrides: Partial<WorkerSettings> = {},
+  ): Promise<{ fake: FakeWorker; completions: string }> => {
+    const worker = await placeOnWorker();
+    const base = await startWithWorkers(overrides);
+    const fake = new FakeWorker(base, worker.secret);
+    fake.onAssign = () => {};
+    await fake.dialIn();
+    inBackground(base, { model: 'helper', messages: [QUESTION] });
+    await fake.heard(ChannelMessageType.Assign);
+    const runId = fake.assignments[0]?.runId ?? '';
+    return { fake, completions: `${runDoorPath(runId, WorkerDoor.Model)}/chat/completions` };
+  };
+
+  /**
    * Reads a run's events through `/runs`.
    *
    * @param base - The router.
@@ -575,6 +595,39 @@ describe('the worker doors', () => {
     expect(await wrongWorker.json()).toMatchObject({ code: RUN_NOT_FOUND });
     expect(noRun.status).toBe(HttpStatus.NotFound);
     expect(ownRun.status).toBe(HttpStatus.Ok);
+  });
+
+  it("passes the model's answer back with its retry and rate-limit headers, and no other of the provider's", async () => {
+    const { fake, completions } = await holdRun();
+    h.script = () => ({
+      content: 'from the model',
+      headers: { 'retry-after': '7', 'x-ratelimit-remaining-tokens': '42', 'x-provider-trace': 'kept back' },
+    });
+
+    const response = await fake.door(completions, { model: 'fake/m1', messages: [QUESTION] });
+
+    expect(response.status).toBe(HttpStatus.Ok);
+    expect(response.headers.get('retry-after')).toBe('7');
+    expect(response.headers.get('x-ratelimit-remaining-tokens')).toBe('42');
+    expect(response.headers.get('x-provider-trace')).toBeNull();
+    expect(await response.text()).toContain('"finish_reason":"stop"');
+    expect(h.received.at(-1)).toMatchObject({ model: 'm1', messages: [QUESTION] });
+  });
+
+  it("takes a model call over the other doors' limit, and refuses one over its own with 413", async () => {
+    const { fake, completions } = await holdRun({ bodyLimit: '1kb', modelBodyLimit: '4kb' });
+    h.script = () => ({ content: 'ok' });
+    const call = (characters: number) => ({
+      model: 'fake/m1',
+      messages: [{ role: 'user', content: 'x'.repeat(characters) }],
+    });
+
+    const taken = await fake.door(completions, call(2000));
+    const refused = await fake.door(completions, call(8000));
+
+    expect(taken.status).toBe(HttpStatus.Ok);
+    expect(refused.status).toBe(HttpStatus.PayloadTooLarge);
+    expect((await refused.json()).error).toBe("The model call's body is over 4kb.");
   });
 
   it("puts a worker's own server's question to the /v1 app, and its answer back, refusing a call not local", async () => {

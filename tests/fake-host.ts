@@ -39,6 +39,8 @@ export interface Reply {
   call?: ScriptCall;
   /** Several calls in one turn, each under the id `call_<n>`, from 1. */
   calls?: ScriptCall[];
+  /** Headers the provider answers with besides the content type, such as `retry-after`. */
+  headers?: Record<string, string>;
 }
 
 /** One model call the host was asked to make. */
@@ -380,7 +382,8 @@ export class FakeHost {
       headers: Object.fromEntries(request.headers),
       attribution,
     });
-    return new Response(sse(this.script(body)), { headers: { 'content-type': 'text/event-stream' } });
+    const reply = this.script(body);
+    return new Response(sse(reply), { headers: { ...reply.headers, 'content-type': 'text/event-stream' } });
   }
 
   /**

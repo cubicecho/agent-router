@@ -39,7 +39,7 @@ Install `@cubicecho/agent-core` in your program, in the range this package's `pe
 
 The options are agent-core's `AgentLoopOptions`, and the result its `AgentLoopResult`. A loop that wraps `runAgentLoop` and passes `...options` on does all of this already. One written from scratch must:
 
-- **Call the model through `options.config.fetch`.** `config.baseUrl` is an address nothing answers, and only that `fetch` reaches the router's models. It refuses every other address. An agent with an endpoint of its own has its own `baseUrl` and no `fetch`.
+- **Call the model through `options.config.fetch`.** `config.baseUrl` is an address nothing answers, and only that `fetch` reaches the router's models. It refuses every other address. A call's body may be up to 32 MB, and its answer keeps the provider's `retry-after`, `retry-after-ms` and `x-ratelimit-*` headers. An agent with an endpoint of its own has its own `baseUrl` and no `fetch`.
 - **Run tools through `options.dispatch`,** which knows which tools are the worker's and which the router's. When its answer carries `end`, stop the loop: the call is the app's, handed back.
 - **Report through `options.onEvent`,** agent-core's `RunEventInput`s. They are the run's record on the router.
 - **Report what the run made.** Return it as `artifacts` and say each one as an `artifact` event: agent-core's `ArtifactLedger` keeps the merge rules, and `artifactEvent` builds the event. Put each dispatch answer's `links` and `artifacts` in it, and whatever your loop reads off a write as a `detected` draft.

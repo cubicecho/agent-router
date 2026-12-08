@@ -138,8 +138,10 @@ export interface WorkerSettings {
   maxConcurrentRuns: number;
   /** How long a worker told to cancel a run may take to finish it before the router ends it itself. */
   cancelGraceMs: number;
-  /** Largest JSON body the worker doors accept, as `express.json` reads it: a model call carries the transcript. */
+  /** Largest JSON body the worker doors other than the model door accept, as `express.json` reads it. */
   bodyLimit: string;
+  /** Largest body the model door accepts, as `express.raw` reads it: a model call carries the whole transcript. */
+  modelBodyLimit: string;
   /**
    * How often a door whose answer may wait on a tool or a person writes a space, so the worker's `fetch` doesn't give
    * up on a quiet answer: Node's waits 300 s for headers and 300 s between chunks.
@@ -155,6 +157,7 @@ export const WORKER_DEFAULTS: Readonly<WorkerSettings> = Object.freeze({
   maxConcurrentRuns: 8,
   cancelGraceMs: 10_000,
   bodyLimit: '8mb',
+  modelBodyLimit: '32mb',
   doorKeepAliveMs: 30_000,
 });
 

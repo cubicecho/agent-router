@@ -37,8 +37,10 @@ const EVENT_STREAM_TYPE = 'text/event-stream';
 const JSON_TYPE = 'application/json';
 /** The request headers the model door passes on: what the body is and how the worker reads the answer. */
 const FORWARDED_HEADERS = ['content-type', 'accept'];
-/** The answer headers the model door passes back. */
-const ANSWERED_HEADERS = ['content-type', 'cache-control'];
+/** The answer headers the model door passes back: what the body is, and when the provider takes another call. */
+const ANSWERED_HEADERS = new Set(['content-type', 'cache-control', 'retry-after', 'retry-after-ms']);
+/** The start of the provider's rate-limit headers, which the model door passes back too: `x-ratelimit-remaining-tokens`. */
+const RATE_LIMIT_HEADER_PREFIX = 'x-ratelimit-';
 /** Every kind of event agent-core's loop says, which is all a batch may carry. */
 const RUN_EVENT_KINDS = new Set<string>(Object.values(RunEventKind));
 /** What a question no one can answer gets. */
@@ -198,6 +200,9 @@ export function createWorkerRoutes({ snapshot, workers, streams, db, join, now }
     response.locals.caller = caller;
     next();
   });
+  // A model call carries the whole transcript, so its door parses under a larger limit than the other doors'.
+  const modelDoor = `/runs/:id${WorkerDoor.Model}`;
+  router.use(modelDoor, express.json({ limit: settings.modelBodyLimit }));
   router.use(express.json({ limit: settings.bodyLimit }));
 
   router.get(WorkerDoor.Channel, (_request: Request, response: WorkerResponse) => {
@@ -270,7 +275,7 @@ export function createWorkerRoutes({ snapshot, workers, streams, db, join, now }
     return run;
   };
 
-  router.use(`/runs/:id${WorkerDoor.Model}`, async (request: Request, response: WorkerResponse) => {
+  router.use(modelDoor, async (request: Request, response: WorkerResponse) => {
     const run = runOf(response);
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
     const headers = new Headers({ [SESSION_HEADER]: run.assignment.runId });
@@ -290,9 +295,9 @@ export function createWorkerRoutes({ snapshot, workers, streams, db, join, now }
       signal: requestSignal(response, run),
     });
     response.status(answer.status);
-    for (const name of ANSWERED_HEADERS) {
-      const value = answer.headers.get(name);
-      if (value !== null) {
+    for (const [name, value] of answer.headers) {
+      const isAnswered = ANSWERED_HEADERS.has(name) || name.startsWith(RATE_LIMIT_HEADER_PREFIX);
+      if (isAnswered) {
         response.setHeader(name, value);
       }
     }
@@ -398,6 +403,16 @@ export function createWorkerRoutes({ snapshot, workers, streams, db, join, now }
       ErrorCode.NotFound,
       'The worker doors serve /join, /join/collect, /channel, /hello and /runs/<id>/model, /tools/call, /events and /finish.',
     );
+  });
+
+  router.use(modelDoor, (error: unknown, _request: Request, response: Response, next: NextFunction) => {
+    const isTooLarge = isRecord(error) && error.type === TOO_LARGE;
+    if (!isTooLarge) {
+      next(error);
+      return;
+    }
+    const said = `The model call's body is over ${settings.modelBodyLimit}.`;
+    refuse(response, HttpStatus.PayloadTooLarge, ErrorCode.BadUserInput, said);
   });
 
   router.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
