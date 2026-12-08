@@ -17,6 +17,9 @@ import { createSecretBox } from './secret-box.ts';
 
 // agent-router on its own: its routes and schema mounted on one Express app, over the standalone host's ports.
 
+/** Where the OpenAI-compatible agents endpoint is mounted. */
+export const AGENTS_API_PATH = '/v1';
+
 /** What the standalone app is built from. Tests pass PGlite and their own provider `fetch`. */
 export interface StandaloneAppDeps {
   /** The database, claimed, with agent-router's and the standalone host's migrations applied, and agents upgraded. */
@@ -86,7 +89,7 @@ export async function createStandaloneApp({ db, config, upstream, log }: Standal
   app.use(graphql.graphqlEndpoint, express.json({ limit: HTTP_DEFAULTS.bodyLimit }));
   // `all`, not `use`: a mounted `use` strips the path, and Yoga matches graphqlEndpoint itself.
   app.all(graphql.graphqlEndpoint, (request, response) => graphql(request, response));
-  app.use('/v1', router.routes.v1);
+  app.use(AGENTS_API_PATH, router.routes.v1);
   app.use('/mcp', router.routes.mcp);
   app.use('/runs', router.routes.runs);
   app.use(WORKERS_PATH, router.routes.workers);

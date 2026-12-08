@@ -64,9 +64,18 @@ An empty variable counts as unset.
 | `SECURE_LOCAL_NET` | off | `1` or `true`: a `/graphql` request that presents no key or token is the admin, and introspection is on even in production. Only for a private network |
 | `AGENT_ROUTER_ADMIN_TOKEN` | none | A token that is the admin on `/graphql`, sent as `Authorization: Bearer` |
 | `AGENT_ROUTER_PUBLIC_URL` | none | An `http` or `https` URL: where workers and apps reach the router, such as `http://agent-router.lan:3100`. `/graphql` serves it as `publicUrl`, so a UI can show a worker's start command |
+| `MDNS_ADVERTISE` | off | `1` or `true`: announce `/v1` on the local network. See [On the local network](#on-the-local-network) |
 | `NODE_ENV` | none | `production` turns GraphiQL off, and introspection too unless `SECURE_LOCAL_NET` is on. The image sets it |
 
 Providers are not in the environment: the admin sets them on `/graphql` ([Add a provider](graphql-admin.md#add-a-provider)), and they are stored in the database.
+
+## On the local network
+
+With `MDNS_ADVERTISE` on, the host announces its agents endpoint over mDNS as an `_llm._tcp` service, under the instance name `agent-router on <hostname>`. Its TXT record says the path is `/v1`, that its model ids are agents (`kind=agents`), and that a call needs an `Authorization` header. It names the header only, never a key. An llm-router or another client that watches `_llm._tcp` can then offer it as a provider. It announces nothing else: `/graphql` is not announced.
+
+The announcement starts once the host listens and goes out with a goodbye first thing on shutdown. If it can't go out (the name is taken, multicast is blocked), the host logs a `[discovery]` line and serves anyway.
+
+Docker's default bridge network drops multicast, so a container that announces runs with `network_mode: host`. Leave the switch off otherwise. A host that mounts the package decides for itself whether and how to announce: the package announces nothing.
 
 ## Paths
 
