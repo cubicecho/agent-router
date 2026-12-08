@@ -73,11 +73,18 @@ later, saves it in its work root and dials in. The key is handed over once, and 
   and collect 60 times a minute, past which it gets 429 with `Retry-After`.
 - **The doors.** `POST /workers/join` and `POST /workers/join/collect` are the only worker doors that take no key. A
   collect with a secret no request has answers 404.
+- **Finding the router.** A joining worker with no `AGENT_ROUTER_URL` looks for the router over mDNS. Start the router
+  with `MDNS_ADVERTISE=1` and it announces itself as `_agent-router._tcp` on its port, under `agent-router on
+  <hostname>`, with TXT `txtvers=1` and `v=<version>` and never a secret ([on the local
+  network](01-install.md#on-the-local-network)). The worker uses the one router it finds in 5 seconds; finding none, or
+  more than one, it exits asking for `AGENT_ROUTER_URL`. mDNS needs the host's network: in Docker, both run with
+  `network_mode: host`.
 
 What it doesn't protect against:
 
-- **A spoofed router.** The worker trusts the router at `AGENT_ROUTER_URL`. Something that answers at that name could
-  take its request, give it a key of its own and send it runs, as it could a worker started with a key.
+- **A spoofed router.** The worker trusts the router at `AGENT_ROUTER_URL`, or the one it found on the network.
+  Something that answers at that name, or announces `_agent-router._tcp`, could take its request, give it a key of its
+  own and send it runs, as it could a worker started with a key.
 - **A sniffed secret.** The join secret crosses plain HTTP, as a worker key does. Someone reading the network could
   collect the key before the worker does. The worker then hears that the key was already collected, and says so
   loudly: delete that worker and let it ask again. Put the router behind HTTPS where the network isn't trusted.

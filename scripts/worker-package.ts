@@ -48,7 +48,12 @@ export const WORKER_PACKAGE = Object.freeze({
    * The packages the bundles leave as imports, installed beside them in the ranges this repo's `package.json` gives.
    * Everything else the worker loads is bundled in, or left out as unused.
    */
-  dependencies: ['@modelcontextprotocol/client', 'eventsource-parser', 'zod'],
+  dependencies: ['@cubicecho/discovery-core', '@modelcontextprotocol/client', 'eventsource-parser', 'zod'],
+  /**
+   * Installed beside them too, though the bundles never import them: a dependency's optional peer the worker needs.
+   * bonjour-service is what discovery-core's mDNS runs on, for finding the router on the local network.
+   */
+  peersOfDependencies: ['bonjour-service'],
   /**
    * Left as imports too, but installed by the program that installs the package: its loop and its types are
    * agent-core's, so it must use the same copy.
@@ -195,7 +200,7 @@ export async function buildWorkerPackage({ outDir, version }: WorkerPackageOptio
     engines: { node: `>=${WORKER_PACKAGE.node}` },
     repository: { type: 'git', url: 'git+https://github.com/cubicecho/agent-router.git' },
     publishConfig: { access: 'public' },
-    dependencies: await repoRanges(WORKER_PACKAGE.dependencies),
+    dependencies: await repoRanges([...WORKER_PACKAGE.dependencies, ...WORKER_PACKAGE.peersOfDependencies]),
     peerDependencies: await repoRanges(WORKER_PACKAGE.peerDependencies),
   };
   await writeFile(path.join(outDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);

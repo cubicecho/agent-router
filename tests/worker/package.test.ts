@@ -179,7 +179,12 @@ describe('the worker package', () => {
       engines: { node: `>=${WORKER_PACKAGE.node}` },
     });
     expect(manifest.dependencies).toEqual(
-      Object.fromEntries(WORKER_PACKAGE.dependencies.map((name) => [name, repo.dependencies[name]])),
+      Object.fromEntries(
+        [...WORKER_PACKAGE.dependencies, ...WORKER_PACKAGE.peersOfDependencies].map((name) => [
+          name,
+          repo.dependencies[name],
+        ]),
+      ),
     );
     expect(manifest.peerDependencies).toEqual(
       Object.fromEntries(WORKER_PACKAGE.peerDependencies.map((name) => [name, repo.dependencies[name]])),

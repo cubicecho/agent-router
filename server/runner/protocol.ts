@@ -16,6 +16,22 @@ import type { RunAssignment, RunOutcome } from './assignment.ts';
 /** Where the worker doors are mounted. */
 export const WORKERS_PATH = '/workers';
 
+/**
+ * The DNS-SD service type a router announces itself as on the local network, `_agent-router._tcp`, for a worker that
+ * asks to join to find it. Its TXT record holds {@link ROUTER_TXT} and never a secret.
+ */
+export const ROUTER_SERVICE_TYPE = 'agent-router';
+
+/** The keys of the `_agent-router._tcp` TXT record, and its layout's version. */
+export const ROUTER_TXT = {
+  /** The key the layout's version is under. */
+  layoutKey: 'txtvers',
+  /** The layout's version. */
+  layout: '1',
+  /** The key the router's release is under. */
+  versionKey: 'v',
+} as const;
+
 /** The doors, under {@link WORKERS_PATH}. */
 export const WorkerDoor = {
   /** `GET`: the channel, a server-sent event stream of {@link ChannelMessage}s. */
