@@ -1,5 +1,6 @@
 import type { WorkerSetup } from './config.ts';
 import { WORKER_PROGRAM_DEFAULTS } from './defaults.ts';
+import { findRouter, type RouterSearch, searchLocalNetwork } from './find-router.ts';
 import { joinRouter } from './join.ts';
 import { forgetKey, readSavedKey, savedKeyPath } from './saved.ts';
 import { type RunningWorker, startWorker, type WorkerDeps } from './worker.ts';
@@ -19,7 +20,16 @@ export class WorkerStopError extends Error {
 export interface ProgramDeps extends Omit<WorkerDeps, 'onKeyRefused'> {
   /** Stops the program: its join, or its worker. */
   signal: AbortSignal;
+  /**
+   * How a worker with no `AGENT_ROUTER_URL` looks for routers.
+   *
+   * @defaultValue mDNS, for `_agent-router._tcp`
+   */
+  searchRouters?: RouterSearch;
 }
+
+/** The setup once the worker knows the router's address. */
+type RouterSetup = WorkerSetup & { url: string };
 
 /** The key the worker dials in with, and whether it is one it saved when it joined. */
 interface ChosenKey {
@@ -31,12 +41,12 @@ interface ChosenKey {
  * Picks the key to dial in with: `AGENT_ROUTER_WORKER_KEY`, else the one saved when the worker joined, else a new one,
  * asked for and collected now.
  *
- * @param setup - The worker's setup.
+ * @param setup - The worker's setup, with the router's address.
  * @param deps - The fetch, the settings and the signal.
  * @returns The key.
  * @throws WorkerStopError when there is none and the worker may not ask to join.
  */
-async function chooseKey(setup: WorkerSetup, deps: ProgramDeps): Promise<ChosenKey> {
+async function chooseKey(setup: RouterSetup, deps: ProgramDeps): Promise<ChosenKey> {
   if (setup.key !== null) {
     return { key: setup.key, isSaved: false };
   }
@@ -63,17 +73,46 @@ async function chooseKey(setup: WorkerSetup, deps: ProgramDeps): Promise<ChosenK
 }
 
 /**
- * Runs the worker program: picks its key, joining for one when it may, and runs the worker until the signal stops it.
+ * Settles the router's address: `AGENT_ROUTER_URL`, else the one router found on the local network.
+ *
+ * @param setup - The worker's setup.
+ * @param deps - The search and the settings.
+ * @returns The setup, with the address.
+ * @throws RouterSearchError when no router, or more than one, answered.
+ */
+async function reachRouter(setup: WorkerSetup, deps: ProgramDeps): Promise<RouterSetup> {
+  if (setup.url !== null) {
+    return { ...setup, url: setup.url };
+  }
+  const { searchRouters = searchLocalNetwork, settings } = deps;
+  const url = await findRouter(searchRouters, settings?.routerSearchMs ?? WORKER_PROGRAM_DEFAULTS.routerSearchMs);
+  return { ...setup, url };
+}
+
+/**
+ * Runs the worker program: finds the router when it has no address, picks its key, joining for one when it may, and runs the worker until the signal stops it.
  * When the router refuses a saved key, the worker asks to join again while `AGENT_ROUTER_JOIN` is set, and stops
  * otherwise. A key `AGENT_ROUTER_WORKER_KEY` sets is dialled with however often it is refused, as before joining was.
  *
- * @param setup - The worker's setup.
+ * @param given - The worker's setup, as its environment gives it.
  * @param deps - The signal, and stand-ins for what the worker talks to.
  * @returns Resolves once the signal has stopped the worker.
- * @throws WorkerStopError or JoinRefusedError when the program can't go on.
+ * @throws WorkerStopError, RouterSearchError or JoinRefusedError when the program can't go on.
  */
-export async function runWorkerProgram(setup: WorkerSetup, deps: ProgramDeps): Promise<void> {
-  const { signal, ...workerDeps } = deps;
+export async function runWorkerProgram(given: WorkerSetup, deps: ProgramDeps): Promise<void> {
+  const { signal, searchRouters: _search, ...workerDeps } = deps;
+  let setup: RouterSetup;
+  try {
+    setup = await reachRouter(given, deps);
+  } catch (error) {
+    if (signal.aborted) {
+      return;
+    }
+    throw error;
+  }
+  if (signal.aborted) {
+    return;
+  }
   const stopped = new Promise<'stopped'>((resolve) => {
     signal.addEventListener('abort', () => resolve('stopped'), { once: true });
   });

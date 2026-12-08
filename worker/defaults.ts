@@ -26,6 +26,11 @@ export interface WorkerProgramSettings {
   localCloseGraceMs: number;
   /** How often a worker that asked to join asks the router how its request is. */
   joinPollMs: number;
+  /**
+   * How long a worker with no `AGENT_ROUTER_URL` listens on the local network for routers before it picks the one it
+   * found, or stops.
+   */
+  routerSearchMs: number;
 }
 
 export const WORKER_PROGRAM_DEFAULTS: Readonly<WorkerProgramSettings> = Object.freeze({
@@ -39,4 +44,5 @@ export const WORKER_PROGRAM_DEFAULTS: Readonly<WorkerProgramSettings> = Object.f
   localStartTimeoutMs: 30_000,
   localCloseGraceMs: 2_000,
   joinPollMs: 5_000,
+  routerSearchMs: 5_000,
 });

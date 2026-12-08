@@ -7,6 +7,7 @@
 - [A config to start from](#a-config-to-start-from)
 - [Make a worker and place a workspace on it](#make-a-worker-and-place-a-workspace-on-it)
 - [Ask to join instead](#ask-to-join-instead)
+- [Find the router on the local network](#find-the-router-on-the-local-network)
 - [The Docker image](#the-docker-image)
 - [As a library](#as-a-library)
 
@@ -27,7 +28,7 @@ Once connected it prints `[worker] connected to <url> as <host>`. SIGTERM or SIG
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `AGENT_ROUTER_URL` | required | The router's address. Trailing slashes are dropped. |
+| `AGENT_ROUTER_URL` | required, unless joining | The router's address. Trailing slashes are dropped. With `AGENT_ROUTER_JOIN` set, it may be left out: the worker then [finds the router on the local network](#find-the-router-on-the-local-network). |
 | `AGENT_ROUTER_WORKER_KEY` | the saved key | The worker key, which starts `aiw_`. Set, it always wins over a saved one. Without it, the worker needs a key it saved when it joined, or `AGENT_ROUTER_JOIN`. |
 | `AGENT_ROUTER_JOIN` | off | `1` or `true`: with no key, ask the router to join, and collect a key once an admin approves. See [ask to join instead](#ask-to-join-instead). |
 | `WORKER_CONFIG` | none | A JSON file of the worker's own servers: [local servers](local-servers.md). |
@@ -106,7 +107,7 @@ Every run of that workspace goes to the worker from then on, when it offers the 
 
 ## Ask to join instead
 
-Rather than copy a key, start the worker with `AGENT_ROUTER_JOIN=1` and no `AGENT_ROUTER_WORKER_KEY`. `AGENT_ROUTER_URL` is still required:
+Rather than copy a key, start the worker with `AGENT_ROUTER_JOIN=1` and no `AGENT_ROUTER_WORKER_KEY`. Give it `AGENT_ROUTER_URL`, or leave that out for it to [find the router on the local network](#find-the-router-on-the-local-network):
 
 ```bash
 AGENT_ROUTER_URL=http://agent-router.lan:3100 AGENT_ROUTER_JOIN=1 agent-router-worker
@@ -132,11 +133,35 @@ The worker asks how its request is every 5 seconds. Once it is approved:
 | The request is rejected, or expires (15 minutes to approve, 15 more to collect) | says so, deletes the secret, and exits 1. Started again, it asks again |
 | Someone else collected the key first | says so loudly and exits 1: something on the network may have read the secret. Have the admin delete that worker, then start this one again |
 
-Two things the join doesn't protect against: the worker trusts whatever answers at `AGENT_ROUTER_URL`, and the secret crosses plain HTTP as a worker key does. Use an HTTPS router address where the network isn't trusted.
+Two things the join doesn't protect against: the worker trusts whatever answers at `AGENT_ROUTER_URL`, or whatever announced itself as a router, and the secret crosses plain HTTP as a worker key does. Use an HTTPS router address where the network isn't trusted.
 
 The saved key is in the work root, which the example config hands its `files` and `git` servers. An agent on this worker can read it there, as it could any other file in the root. Give those servers a folder under the root instead where that matters.
 
 In Docker, the saved key lives in the `/work` volume, so it survives a new container.
+
+## Find the router on the local network
+
+With `AGENT_ROUTER_JOIN` set and `AGENT_ROUTER_URL` unset, the worker listens over mDNS for 5 seconds for routers announcing `_agent-router._tcp`, which the standalone router does with `MDNS_ADVERTISE=1`:
+
+```bash
+AGENT_ROUTER_JOIN=1 agent-router-worker
+```
+
+```text
+[worker] AGENT_ROUTER_URL is unset: looking for a router on the local network for 5 s
+[worker] found agent-router on nas at http://192.168.1.20:3100
+[worker] asking http://192.168.1.20:3100 to join as gpu-box, with join code K7QF-3M2X
+```
+
+| It finds | The worker |
+| --- | --- |
+| One router | uses it: to join, then to dial in with the key it collects or saved |
+| None | exits 1, saying to check the router's `MDNS_ADVERTISE` and the network, or to set `AGENT_ROUTER_URL` |
+| More than one | logs each, with its address, and exits 1, asking for `AGENT_ROUTER_URL`. It never guesses |
+
+It looks each time it starts, so a router that moved is found again; set `AGENT_ROUTER_URL` to pin one. It doesn't check that what answered is the router you meant: anything on the network can announce `_agent-router._tcp`. The announcement holds the router's version and never a secret.
+
+mDNS needs the host's network. In Docker, run the worker with `--network host` (compose's `network_mode: host`), and the router too: Docker's default bridge network drops multicast.
 
 ## The Docker image
 
@@ -149,6 +174,8 @@ docker run -d --name agent-router-worker \
   -v agent-router-work:/work \
   ghcr.io/cubicecho/agent-router-worker
 ```
+
+To have it find the router on the local network instead, give it the host's network and leave the address out: `--network host -e AGENT_ROUTER_JOIN=1` with no `AGENT_ROUTER_URL`.
 
 ### Name the machine
 
@@ -170,4 +197,4 @@ console.log(worker.local.listing().map(({ name }) => name));
 
 `startWorker` resolves once the local servers have started. It dials the router in the background and keeps dialling.
 
-`readWorkerConfig` takes the key from `AGENT_ROUTER_WORKER_KEY`, else the one the command saved when it joined, and throws `WorkerConfigError` with neither. Joining itself is the command's: run `agent-router-worker` with `AGENT_ROUTER_JOIN=1` once, and the library then finds the saved key. `startWorker`'s `onKeyRefused` hears the router refuse the key, after which the worker stops dialling.
+`readWorkerConfig` takes the key from `AGENT_ROUTER_WORKER_KEY`, else the one the command saved when it joined, and throws `WorkerConfigError` with neither, or without `AGENT_ROUTER_URL`: only the command looks for the router on the local network. Joining itself is the command's: run `agent-router-worker` with `AGENT_ROUTER_JOIN=1` once, and the library then finds the saved key. `startWorker`'s `onKeyRefused` hears the router refuse the key, after which the worker stops dialling.

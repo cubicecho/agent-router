@@ -24,7 +24,7 @@ loops inside the router's process.
 | Package | Is | Depends on |
 | --- | --- | --- |
 | `@cubicecho/agent-router` (the root, private) | the server package (`.`) and the standalone host; TypeScript source on Node 26 | `@cubicecho/agent-core`, `@cubicecho/server-kit`, `@cubicecho/mcp-host`, `@cubicecho/graphql-mcp`; the standalone host's announcement: `@cubicecho/discovery-core`, `@cubicecho/provider-discovery`, `bonjour-service` |
-| `@cubicecho/agent-router-worker` (`worker/`, built into `dist-worker/`) | the worker program, as a command and a library; Node 22 | `@cubicecho/agent-core` (peer), with `server/core`, `server/runner` and `server/tools` bundled in |
+| `@cubicecho/agent-router-worker` (`worker/`, built into `dist-worker/`) | the worker program, as a command and a library; Node 22 | `@cubicecho/agent-core` (peer), `@cubicecho/discovery-core` and `bonjour-service` (finding the router), with `server/core`, `server/runner` and `server/tools` bundled in |
 
 ## Folders
 
@@ -45,7 +45,7 @@ Each folder may import only what its row says (the layering a host relies on to 
 | `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
 | `server/standalone/` | the standalone host: env config, its LAN announcement, its providers and MCP links tables and their `/graphql` fields, providers as the models port, the MCP links as the tools port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
 | `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
-| `worker/` | the worker program, its channel to the router, joining, and its local servers; its package's `README.md`, `_agents/docs/` and `worker-config.example.json` | `server/core`, `server/runner`, `server/tools` |
+| `worker/` | the worker program, its channel to the router, joining, finding the router on the LAN, and its local servers; its package's `README.md`, `_agents/docs/` and `worker-config.example.json` | `server/core`, `server/runner`, `server/tools` |
 | `scripts/` | building the worker package | |
 | `tests/` | Vitest, on PGlite with the real migrations and the test host (`tests/fake-host.ts`); `worker-consumer/`, which CI runs against the packed worker | |
 | `_agents/` | these notes and the plan; `_agents/docs/` is the standalone host's user docs | |
@@ -74,7 +74,7 @@ Each folder may import only what its row says (the layering a host relies on to 
 | Remote workers | in: they dial `/workers` and keep a channel open | `server/workers/routes.ts`, `registry.ts`, `remote.ts`; the other side is `worker/channel.ts` |
 | A worker's local MCP servers | out, from the worker | `worker/servers.ts` |
 | Apps | in | `/v1`, `/mcp`, `/runs` |
-| The local network (mDNS) | out: the standalone host announces `/v1` as `_llm._tcp`, behind `MDNS_ADVERTISE` | `server/standalone/discovery.ts`, through server-kit's `createLanAdvertiser` |
+| The local network (mDNS) | out: the standalone host announces `/v1` as `_llm._tcp` and itself as `_agent-router._tcp`, behind `MDNS_ADVERTISE`; in: a joining worker with no `AGENT_ROUTER_URL` browses `_agent-router._tcp` | `server/standalone/discovery.ts`, through server-kit's `createLanAdvertiser` and discovery-core; `worker/find-router.ts` |
 | The host | in process | `server/ports.ts` |
 
 ## Generated and vendored

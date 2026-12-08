@@ -55,7 +55,10 @@ const flagSchema = z
 
 /** The environment the worker reads. */
 const workerEnvSchema = z.object({
-  AGENT_ROUTER_URL: z.url('AGENT_ROUTER_URL must be the router\'s address, such as "http://router.lan:3000".'),
+  AGENT_ROUTER_URL: z
+    .url('AGENT_ROUTER_URL must be the router\'s address, such as "http://router.lan:3000".')
+    .optional()
+    .or(z.literal('')),
   AGENT_ROUTER_WORKER_KEY: z
     .string()
     .startsWith(WORKER_KEY_PREFIX, `AGENT_ROUTER_WORKER_KEY must be a worker key, which starts "${WORKER_KEY_PREFIX}".`)
@@ -100,7 +103,12 @@ export interface WorkerConfig {
  * What the worker program starts from: its config, with the key `AGENT_ROUTER_WORKER_KEY` sets, if any, and whether it
  * may ask to join. Its key may instead be the one it saved when it joined, or the one it joins for now.
  */
-export interface WorkerSetup extends Omit<WorkerConfig, 'key'> {
+export interface WorkerSetup extends Omit<WorkerConfig, 'key' | 'url'> {
+  /**
+   * The router's address, with no trailing slash. Null when `AGENT_ROUTER_URL` is unset, which only a worker that may
+   * ask to join may leave it: it looks for the router on the local network.
+   */
+  url: string | null;
   /** The key `AGENT_ROUTER_WORKER_KEY` sets, which always wins. Null when it is unset. */
   key: string | null;
   /** `AGENT_ROUTER_JOIN`: with no key of its own, ask the router to join, and collect a key once an admin approves. */
@@ -111,6 +119,11 @@ export interface WorkerSetup extends Omit<WorkerConfig, 'key'> {
 const NO_KEY =
   'AGENT_ROUTER_WORKER_KEY is required: the key shown when the worker was made in the router. ' +
   'Or set AGENT_ROUTER_JOIN=1 to ask the router to join, for an admin to approve.';
+
+/** What a worker with no router address is told. */
+const NO_URL =
+  'AGENT_ROUTER_URL is required: the router\'s address, such as "http://router.lan:3000". ' +
+  'Or set AGENT_ROUTER_JOIN=1 to find the router on the local network and ask to join.';
 
 /** The worker's environment or config file is wrong: the message says which variable or file, and how to fix it. */
 export class WorkerConfigError extends Error {
@@ -257,7 +270,7 @@ export function containerHostWarning(name: string, inContainer: boolean): string
  * @param cwd - What relative paths in it are relative to.
  * @returns The setup.
  * @throws WorkerConfigError naming the variable or file that is wrong, or when the worker has no key, none saved,
- * and may not ask to join.
+ * or no router address, and may not ask to join.
  */
 export function readWorkerSetup(env: NodeJS.ProcessEnv, cwd: string = process.cwd()): WorkerSetup {
   const parsed = workerEnvSchema.safeParse(env);
@@ -273,6 +286,10 @@ export function readWorkerSetup(env: NodeJS.ProcessEnv, cwd: string = process.cw
     WORKER_HOST,
     WORKER_MAX_CONCURRENT_RUNS,
   } = parsed.data;
+  const url = AGENT_ROUTER_URL ? AGENT_ROUTER_URL.replace(/\/+$/, '') : null;
+  if (url === null && AGENT_ROUTER_JOIN === false) {
+    throw new WorkerConfigError(NO_URL);
+  }
   const root = absolutePath(WORKER_ROOT || join(homedir(), DEFAULT_ROOT_FOLDER), cwd);
   try {
     mkdirSync(root, { recursive: true });
@@ -287,7 +304,7 @@ export function readWorkerSetup(env: NodeJS.ProcessEnv, cwd: string = process.cw
     throw new WorkerConfigError(NO_KEY);
   }
   return {
-    url: AGENT_ROUTER_URL.replace(/\/+$/, ''),
+    url,
     key,
     join: AGENT_ROUTER_JOIN,
     root,
@@ -305,16 +322,22 @@ export function readWorkerSetup(env: NodeJS.ProcessEnv, cwd: string = process.cw
  * @param env - The environment, `process.env` at boot.
  * @param cwd - What relative paths in it are relative to.
  * @returns The config.
- * @throws WorkerConfigError naming the variable or file that is wrong, or when there is no key. Joining is the
- * command's: a program on this library starts it once, or passes a key.
+ * @throws WorkerConfigError naming the variable or file that is wrong, or when there is no key or router address.
+ * Joining, and finding the router on the local network, are the command's: a program on this library starts it once, or passes a key.
  */
 export function readWorkerConfig(env: NodeJS.ProcessEnv, cwd: string = process.cwd()): WorkerConfig {
-  const { key, join: _join, ...setup } = readWorkerSetup(env, cwd);
+  const { key, join: _join, url, ...setup } = readWorkerSetup(env, cwd);
+  if (url === null) {
+    throw new WorkerConfigError(
+      "AGENT_ROUTER_URL is required: a program on the library is given the router's address. Only the " +
+        'agent-router-worker command looks for the router on the local network.',
+    );
+  }
   const usable = key ?? readSavedKey(setup.root);
   if (usable === null) {
     throw new WorkerConfigError(
       `${NO_KEY} A program on the library joins by running the agent-router-worker command once, which saves its key in ${savedKeyPath(setup.root)}.`,
     );
   }
-  return { ...setup, key: usable };
+  return { ...setup, url, key: usable };
 }

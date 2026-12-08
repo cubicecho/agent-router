@@ -30,7 +30,8 @@ app request (/v1 or /mcp, workspace key)
 - **A person administers:** on `/graphql`, agents and revisions, workspaces, their agents, keys, workers and switches.
 - **A worker dials in** on `/workers` with its worker key, says what it offers, and takes the stretches placed on it.
 - **A worker with no key asks to join** on `/workers/join`; a person approves it on `/graphql`, and the worker
-  collects its key on `/workers/join/collect`, once.
+  collects its key on `/workers/join/collect`, once. Given no router address, it first looks for the one router
+  announcing `_agent-router._tcp` on the local network, which the standalone host does while `MDNS_ADVERTISE` is on.
 
 Dependencies point from the package to its host only through ports: the host knows the package's exports, and the
 package knows the host only as `AgentRouterPorts`.
