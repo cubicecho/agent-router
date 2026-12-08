@@ -93,7 +93,7 @@ What it doesn't protect against:
 
 Every model reaches agents through a worker, and a run goes to a worker that offers its agent's model:
 
-- **A worker on the standard loop** (`local`, or this program as it ships) offers the models of the providers and pools it is given, and its model calls go through the router. Given none, it offers every one the router has. A model whose provider or pool the router doesn't have is offered by no worker on this loop.
+- **A worker on the standard loop** (`local`, or this program as it ships) offers the models of the providers and pools it is given, and its model calls go through the router: a call's body may be up to 32 MB, and its answer keeps the provider's `retry-after`, `retry-after-ms` and `x-ratelimit-*` headers. Given none, it offers every one the router has. A model whose provider or pool the router doesn't have is offered by no worker on this loop.
 - **A worker running its own loop** offers the models it lists in its hello, as `<provider>/<model>`, and calls them itself. It takes only runs of agents that name one of them. Workers that list the same models share their runs.
 
 Of the workers that offer the model, and are on, online and below their limit, a run goes to the one its conversation last ran on, else to the least busy. A resumed run stays where it ran. When none can take it, it is refused with 503 and a message that says why of each worker.
