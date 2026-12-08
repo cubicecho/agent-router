@@ -36,6 +36,7 @@ const envSchema = z.object({
       error: 'AGENT_ROUTER_PUBLIC_URL must be an http or https URL, such as http://agent-router.lan:3100.',
     })
     .optional(),
+  MDNS_ADVERTISE: flagSchema,
   NODE_ENV: z.string().optional(),
 });
 
@@ -56,6 +57,8 @@ export interface StandaloneConfig {
    * Served on `/graphql` as `publicUrl`, without a trailing slash. Null when it is unset.
    */
   publicUrl: string | null;
+  /** `MDNS_ADVERTISE`: whether `/v1` is announced on the local network as an agents provider (`_llm._tcp`). */
+  mdnsAdvertise: boolean;
 }
 
 /** The environment is wrong: the message says which variable, and how to fix it. */
@@ -92,5 +95,6 @@ export function readStandaloneConfig(env: NodeJS.ProcessEnv = process.env): Stan
     adminToken: values.AGENT_ROUTER_ADMIN_TOKEN ?? null,
     isProduction: values.NODE_ENV === 'production',
     publicUrl: values.AGENT_ROUTER_PUBLIC_URL?.replace(/\/+$/, '') ?? null,
+    mdnsAdvertise: values.MDNS_ADVERTISE,
   };
 }

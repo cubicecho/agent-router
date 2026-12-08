@@ -20,4 +20,12 @@ describe('the standalone host config', () => {
       );
     }
   });
+
+  it('announces on the LAN only when MDNS_ADVERTISE is 1 or true', () => {
+    expect(readStandaloneConfig(BASE_ENV).mdnsAdvertise).toBe(false);
+    expect(readStandaloneConfig({ ...BASE_ENV, MDNS_ADVERTISE: '' }).mdnsAdvertise).toBe(false);
+    expect(readStandaloneConfig({ ...BASE_ENV, MDNS_ADVERTISE: '0' }).mdnsAdvertise).toBe(false);
+    expect(readStandaloneConfig({ ...BASE_ENV, MDNS_ADVERTISE: '1' }).mdnsAdvertise).toBe(true);
+    expect(readStandaloneConfig({ ...BASE_ENV, MDNS_ADVERTISE: 'true' }).mdnsAdvertise).toBe(true);
+  });
 });

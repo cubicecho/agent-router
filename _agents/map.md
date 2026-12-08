@@ -23,7 +23,7 @@ loops inside the router's process.
 
 | Package | Is | Depends on |
 | --- | --- | --- |
-| `@cubicecho/agent-router` (the root, private) | the server package (`.`) and the standalone host; TypeScript source on Node 26 | `@cubicecho/agent-core`, `@cubicecho/server-kit`, `@cubicecho/mcp-host`, `@cubicecho/graphql-mcp` |
+| `@cubicecho/agent-router` (the root, private) | the server package (`.`) and the standalone host; TypeScript source on Node 26 | `@cubicecho/agent-core`, `@cubicecho/server-kit`, `@cubicecho/mcp-host`, `@cubicecho/graphql-mcp`; the standalone host's announcement: `@cubicecho/discovery-core`, `@cubicecho/provider-discovery`, `bonjour-service` |
 | `@cubicecho/agent-router-worker` (`worker/`, built into `dist-worker/`) | the worker program, as a command and a library; Node 22 | `@cubicecho/agent-core` (peer), with `server/core`, `server/runner` and `server/tools` bundled in |
 
 ## Folders
@@ -43,7 +43,7 @@ Each folder may import only what its row says (the layering a host relies on to 
 | `server/workspaces/` | workspaces' keys, worker pins, copy and per-agent switches, as GraphQL fields | all of the above |
 | `server/graphql/` | this package's schema: building it, its abilities and permissions, write guards, database errors | everything here |
 | `server/agent-router.ts` | the entry point a host calls, and what it exports | everything |
-| `server/standalone/` | the standalone host: env config, its providers and MCP links tables and their `/graphql` fields, providers as the models port, the MCP links as the tools port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
+| `server/standalone/` | the standalone host: env config, its LAN announcement, its providers and MCP links tables and their `/graphql` fields, providers as the models port, the MCP links as the tools port, the admin as people, Postgres, `/graphql` with operation limits, the Express app | everything here; nothing in the package imports it |
 | `server/index.ts` | boot for the standalone host (`npm start`) | `standalone`, `agent-router` |
 | `worker/` | the worker program, its channel to the router, joining, and its local servers; its package's `README.md`, `_agents/docs/` and `worker-config.example.json` | `server/core`, `server/runner`, `server/tools` |
 | `scripts/` | building the worker package | |
@@ -74,6 +74,7 @@ Each folder may import only what its row says (the layering a host relies on to 
 | Remote workers | in: they dial `/workers` and keep a channel open | `server/workers/routes.ts`, `registry.ts`, `remote.ts`; the other side is `worker/channel.ts` |
 | A worker's local MCP servers | out, from the worker | `worker/servers.ts` |
 | Apps | in | `/v1`, `/mcp`, `/runs` |
+| The local network (mDNS) | out: the standalone host announces `/v1` as `_llm._tcp`, behind `MDNS_ADVERTISE` | `server/standalone/discovery.ts`, through server-kit's `createLanAdvertiser` |
 | The host | in process | `server/ports.ts` |
 
 ## Generated and vendored

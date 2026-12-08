@@ -4,6 +4,7 @@ import { errorMessage } from './core/error-message.ts';
 import { createStandaloneApp } from './standalone/app.ts';
 import { readStandaloneConfig, type StandaloneConfig } from './standalone/config.ts';
 import { openStandaloneDatabase } from './standalone/database.ts';
+import { createStandaloneAdvertiser } from './standalone/discovery.ts';
 
 // Boot for agent-router on its own, with the standalone host's minimal ports. A host that mounts the package (ai-router,
 // later) never runs this file.
@@ -57,6 +58,7 @@ if (recovered > 0) {
 }
 router.runs.start();
 
+const advertiser = createStandaloneAdvertiser({ isWanted: config.mdnsAdvertise, port: config.port });
 const server = app.listen(config.port, LISTEN_HOST, () => {
   console.log(`[server] ready on port ${config.port}`);
   const names = [...router.snapshot.current().providers.keys()];
@@ -77,9 +79,13 @@ const server = app.listen(config.port, LISTEN_HOST, () => {
       '[auth] Nobody can use /graphql: set AGENT_ROUTER_ADMIN_TOKEN, or SECURE_LOCAL_NET on a private network.',
     );
   }
+  // After listen, so whoever finds the announcement can already reach /v1.
+  void advertiser.sync();
 });
 
 stopOnSignals(server, {
+  // First, so the goodbye goes out while the router still answers.
+  before: () => advertiser.close(),
   // At the drain deadline: workers' channels and followed runs never end on their own.
   cutOff: () => router.endStreams(),
   after: async () => {
