@@ -3,15 +3,15 @@ import {
   graphqlLogger,
   type OperationLimitSettings,
   REQUEST_ID,
+  useIntrospectionGate,
   useOperationLimits,
 } from '@cubicecho/server-kit/graphql';
-import { NoSchemaIntrospectionCustomRule } from 'graphql';
-import { createYoga, type Plugin } from 'graphql-yoga';
+import { createYoga } from 'graphql-yoga';
 import type { AgentRouter } from '../agent-router.ts';
 import { API_KEY_HEADER, ConflictingKeysError, readCaller } from '../auth/caller.ts';
 import { type AgentContext, CALLER_USER, type Caller } from '../core/context.ts';
 import type { DB } from '../db/client.ts';
-import type { PeoplePort } from '../ports.ts';
+import { type PeoplePort, Role } from '../ports.ts';
 import { withHostFields } from './host-fields.ts';
 import type { McpLinkStore } from './mcp-links.ts';
 import type { McpTools } from './mcp-tools.ts';
@@ -29,13 +29,6 @@ const OPERATION_LIMITS: Readonly<Partial<OperationLimitSettings>> = Object.freez
   maxCost: 50_000,
 });
 
-/** Refuses introspection, so a production host doesn't hand out its schema. */
-const useNoIntrospection = (): Plugin => ({
-  onValidate: ({ addValidationRule }) => {
-    addValidationRule(NoSchemaIntrospectionCustomRule);
-  },
-});
-
 /** What the handler reads a caller with. */
 export interface GraphQLHandlerDeps {
   db: DB;
@@ -51,9 +44,9 @@ export interface GraphQLHandlerDeps {
   mcp: Pick<McpTools, 'serversOf' | 'forget'>;
   /** Where workers and apps reach the router, served as `publicUrl`; null when the host wasn't told. */
   publicUrl: string | null;
-  /** A request that presents no credential is the admin, and introspection stays on even in production. */
+  /** A request that presents no credential is the admin. */
   secureLocalNet: boolean;
-  /** Turns GraphiQL off, and introspection too unless `secureLocalNet` is on. */
+  /** Turns GraphiQL off, and introspection for everyone but the admin. */
   isProduction: boolean;
   now?: () => Date;
 }
@@ -66,6 +59,23 @@ export interface GraphQLHandlerDeps {
  */
 function presentsNothing(headers: Headers): boolean {
   return (headers.get('authorization') ?? '').trim() === '' && (headers.get(API_KEY_HEADER) ?? '').trim() === '';
+}
+
+/**
+ * Whether a request is the admin's: the admin token as a Bearer, or nothing at all on a trusted network. A workspace's
+ * or a worker's key is not: those call the operations they were written for and have no use for the schema.
+ *
+ * @param people - The people port, which knows the admin token.
+ * @param secureLocalNet - Whether a request that presents nothing is the admin.
+ * @param headers - The request's headers.
+ * @returns Whether it is the admin.
+ */
+async function isAdmin(people: PeoplePort, secureLocalNet: boolean, headers: Headers): Promise<boolean> {
+  if (secureLocalNet && presentsNothing(headers)) {
+    return true;
+  }
+  const user = await people.sessionUser(headers);
+  return user?.role === Role.Admin;
 }
 
 /**
@@ -94,10 +104,13 @@ export function createStandaloneGraphQL({
     graphiql: isProduction === false,
     logging: graphqlLogger(),
     requestId: REQUEST_ID,
-    // On a trusted network the schema is no secret, and tools such as Symphony read it by introspection.
+    // In production only the admin introspects: the one key its operators hold, which tools such as Symphony read
+    // the schema with. Everyone else is refused, and gets no "Did you mean" hints.
     plugins: [
       useOperationLimits(OPERATION_LIMITS),
-      ...(isProduction && secureLocalNet === false ? [useNoIntrospection()] : []),
+      ...(isProduction
+        ? [useIntrospectionGate({ allow: (request: Request) => isAdmin(people, secureLocalNet, request.headers) })]
+        : []),
     ],
     context: async ({ request }): Promise<AgentContext> => {
       let caller: Caller | null;
