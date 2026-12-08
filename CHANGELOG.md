@@ -1,3 +1,9 @@
+# [0.22.0](https://github.com/cubicecho/agent-router/compare/v0.21.0...v0.22.0) (2026-12-08)
+
+### Features
+
+* pass retry headers back and take larger bodies at the model door ([ce3ebcb](https://github.com/cubicecho/agent-router/commit/ce3ebcba2a6feb72d429212ad338101f30935ddf))
+
 # [0.21.0](https://github.com/cubicecho/agent-router/compare/v0.20.0...v0.21.0) (2026-12-08)
 
 ### Features
